@@ -5,12 +5,13 @@ resource "cloudflare_zero_trust_access_application" "admin" {
   name                       = each.value.name
   domain                     = each.value.domain
   type                       = "self_hosted"
-  session_duration           = "8h"
+  session_duration           = each.value.session_duration
   allowed_idps               = [cloudflare_zero_trust_access_identity_provider.login.id]
   auto_redirect_to_identity  = true
   enable_binding_cookie      = true
   http_only_cookie_attribute = true
   same_site_cookie_attribute = "lax"
+  mfa_config                 = each.value.mfa
 
   policies = concat(
     [{

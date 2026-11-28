@@ -8,6 +8,13 @@ resource "cloudflare_zero_trust_organization" "this" {
   is_ui_read_only            = true
   ui_read_only_toggle_reason = "Managed in code: change it through a pull request to this repository."
 
+  mfa_configuration_allowed = true
+  mfa_required_for_all_apps = false
+  mfa_config = {
+    allowed_authenticators = ["security_key", "biometrics"]
+    session_duration       = "0m"
+  }
+
   service_token_inactivity = {
     enabled                   = false
     inactivity_threshold_days = 90
@@ -22,7 +29,6 @@ resource "cloudflare_zero_trust_organization" "this" {
       deny_unmatched_requests,
       deny_unmatched_requests_exempted_zone_names,
       login_design,
-      mfa_config,
       mfa_piv_key_requirements,
       name,
       session_duration,

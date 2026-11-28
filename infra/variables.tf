@@ -20,10 +20,15 @@ variable "login_method_id" {
 }
 
 variable "apps" {
-  description = "One admin Access application per project, keyed by project. Every application gets the same standard settings."
+  description = "One admin Access application per project, keyed by project. Every application gets the same standard settings unless it sets its own session duration or MFA."
   type = map(object({
-    name   = string
-    domain = string
+    name             = string
+    domain           = string
+    session_duration = optional(string, "8h")
+    mfa = optional(object({
+      allowed_authenticators = list(string)
+      session_duration       = string
+    }))
   }))
   default = {}
 }
