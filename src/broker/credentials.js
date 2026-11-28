@@ -2,7 +2,15 @@ import { audit } from "../lib/audit.js";
 import { log } from "../lib/log.js";
 import { clientIp, isLimited } from "../lib/rate-limit.js";
 import { verifyActionsToken } from "./oidc.js";
-import { allowsWorkflow, APPROVED_ENVIRONMENTS, ENVIRONMENTS, loadPolicies, policyFor } from "./policies.js";
+import {
+  allowsWorkflow,
+  APPROVED_ENVIRONMENTS,
+  ENVIRONMENTS,
+  loadPolicies,
+  policyFor,
+  RELEASE_TAG_REF,
+  refMatches,
+} from "./policies.js";
 
 const AUDIENCE = "coraxia";
 const OWNER = "oneloneraven";
@@ -50,12 +58,17 @@ function pickEnvironment(claims, policies) {
 }
 
 /**
- * A job with no approval runs for a pull request, or from main by push or by hand.
+ * A job with no approval runs for a pull request, or from main by push or by hand. Beta, which deploys a release, takes
+ * main or a release tag by push or by hand, and never a pull request.
  * @param {import("./oidc.js").ActionsClaims} claims
+ * @param {string} environment
  */
-const unattendedEventAllowed = claims =>
-  claims.event_name === "pull_request" ||
-  (["push", "workflow_dispatch"].includes(claims.event_name) && refOf(claims.job_workflow_ref) === MAIN_REF);
+function unattendedEventAllowed(claims, environment) {
+  const ref = refOf(claims.job_workflow_ref);
+  const byPushOrHand = ["push", "workflow_dispatch"].includes(claims.event_name);
+  if (environment === "beta") return byPushOrHand && (ref === MAIN_REF || refMatches(RELEASE_TAG_REF, ref));
+  return claims.event_name === "pull_request" || (byPushOrHand && ref === MAIN_REF);
+}
 
 /**
  * Exchanges a GitHub Actions OIDC token for a 30-minute Cloudflare token, for a run the policy allows. A production or
@@ -111,7 +124,8 @@ export async function handleDeployCredentials(request, env, options = {}) {
   if (claims.runner_environment !== "github-hosted") return refused("runner", 403);
   if (runId === null || runAttempt === null) return refused("run", 403);
   if (!environment) return refused("environment", 403);
-  if (!NEEDS_APPROVAL.includes(environment) && !unattendedEventAllowed(claims)) return refused("event", 403);
+  if (!NEEDS_APPROVAL.includes(environment) && !unattendedEventAllowed(claims, environment))
+    return refused("event", 403);
 
   const entry = policyFor(policies, claims.repository, environment);
   if (!entry) return refused("no-policy", 403);

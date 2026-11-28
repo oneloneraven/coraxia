@@ -2,6 +2,7 @@ export const ENVIRONMENTS = ["production", "infra", "preview", "plan", "beta"];
 export const APPROVED_ENVIRONMENTS = ["production", "infra"];
 const PULL_REQUEST_REF = "refs/pull/*/merge";
 const MAIN_REF = "refs/heads/main";
+export const RELEASE_TAG_REF = "refs/tags/v*";
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const OWNER_OR_NAME = /^[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH = /^\.github\/workflows\/[A-Za-z0-9_.-]+\.yml$/;
@@ -69,7 +70,7 @@ function validateEntry(path, environment, entry) {
   }
   const allowedRefs =
     environment === "beta"
-      ? [MAIN_REF]
+      ? [MAIN_REF, RELEASE_TAG_REF]
       : environment === "preview" || environment === "plan"
         ? [PULL_REQUEST_REF, MAIN_REF]
         : null;
