@@ -13,6 +13,8 @@ resource "cloudflare_zero_trust_access_application" "admin" {
   same_site_cookie_attribute = "lax"
   mfa_config                 = each.value.mfa
 
+  depends_on = [cloudflare_zero_trust_organization.this]
+
   policies = concat(
     [{
       id         = cloudflare_zero_trust_access_policy.owner.id
