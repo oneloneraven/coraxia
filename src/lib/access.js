@@ -118,6 +118,24 @@ export async function ownerIdentity(request, env, aud, options = {}) {
   return identity?.email.toLowerCase() === owner ? identity : null;
 }
 
+/**
+ * The verified Access service token behind a request to an API application, or null. A user's token has an email and
+ * no common_name, so it is never accepted.
+ * @param {Request} request
+ * @param {{ ACCESS_TEAM_DOMAIN?: string }} env
+ * @param {{ aud?: string, clientId?: string }} target the application's audience tag and the one client allowed in
+ * @param {{ fetchImpl?: typeof fetch, nowS?: number }} [options]
+ * @returns {Promise<{ clientId: string } | null>}
+ */
+export async function serviceIdentity(request, env, { aud, clientId }, options = {}) {
+  const token = request.headers.get("Cf-Access-Jwt-Assertion");
+  const teamDomain = env.ACCESS_TEAM_DOMAIN;
+  if (!token || !teamDomain || !aud || !clientId) return null;
+  const claims = await verifiedClaims(token, { teamDomain, aud, ...options });
+  if (!claims || "email" in claims) return null;
+  return claims.common_name === clientId ? { clientId } : null;
+}
+
 export function clearAccessKeyCache() {
   cachedKeys = null;
 }

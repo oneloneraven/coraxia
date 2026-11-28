@@ -1,10 +1,12 @@
+import { routeApprovals } from "./api/approvals.js";
+import { routeMints } from "./api/mints.js";
 import { handleDeployCredentials } from "./broker/credentials.js";
 import { routeApprove } from "./approve/routes.js";
 
 export default {
   /**
    * @param {Request} request
-   * @param {import("./approve/routes.js").ApproveEnv & import("./broker/credentials.js").CredentialsEnv & { ASSETS: { fetch: (request: Request) => Promise<Response> }, APP_ENV: string, RELEASE_VERSION?: string }} env
+   * @param {import("./approve/routes.js").ApproveEnv & import("./broker/credentials.js").CredentialsEnv & import("./api/approvals.js").ApprovalsEnv & import("./api/mints.js").MintsEnv & { ASSETS: { fetch: (request: Request) => Promise<Response> }, APP_ENV: string, RELEASE_VERSION?: string }} env
    * @returns {Promise<Response>}
    */
   async fetch(request, env) {
@@ -21,6 +23,8 @@ export default {
         return new Response(null, { status: 405, headers: { Allow: "POST", "Cache-Control": "no-store" } });
       return handleDeployCredentials(request, env);
     }
+    if (pathname === "/v1/approvals") return routeApprovals(request, env);
+    if (pathname === "/v1/mints") return routeMints(request, env);
     return env.ASSETS.fetch(request);
   },
 };
