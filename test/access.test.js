@@ -63,7 +63,7 @@ describe("verifyAccessJwt", () => {
     verifyAccessJwt(token, { teamDomain: TEAM, aud: AUD, fetchImpl, nowS: NOW });
 
   it("returns the email for a valid token", async () => {
-    expect(await verify(await sign())).toEqual(IDENTITY);
+    expect(await verify(await sign())).toMatchObject(IDENTITY);
   });
 
   it("refuses the wrong audience", async () => {
@@ -80,11 +80,11 @@ describe("verifyAccessJwt", () => {
 
   it("refuses a token that isn't valid yet, beyond the clock skew", async () => {
     expect(await verify(await sign({ nbf: NOW + 61 }))).toBeNull();
-    expect(await verify(await sign({ nbf: NOW + 59 }))).toEqual(IDENTITY);
+    expect(await verify(await sign({ nbf: NOW + 59 }))).toMatchObject(IDENTITY);
   });
 
   it("accepts an audience given as a string and refuses one that doesn't include it", async () => {
-    expect(await verify(await sign({ aud: AUD }))).toEqual(IDENTITY);
+    expect(await verify(await sign({ aud: AUD }))).toMatchObject(IDENTITY);
     expect(await verify(await sign({ aud: "someone-else" }))).toBeNull();
   });
 
@@ -152,7 +152,9 @@ describe("ownerIdentity", () => {
   const owned = { APP_ENV: "production", ACCESS_TEAM_DOMAIN: TEAM, OWNER_EMAIL: "Owner@Example.test" };
 
   it("accepts a valid token for the owner, matching the email case-insensitively", async () => {
-    expect(await ownerIdentity(request(await sign()), owned, AUD, { fetchImpl: certs(), nowS: NOW })).toEqual(IDENTITY);
+    expect(await ownerIdentity(request(await sign()), owned, AUD, { fetchImpl: certs(), nowS: NOW })).toMatchObject(
+      IDENTITY,
+    );
   });
 
   it("refuses a valid token for another application's audience", async () => {

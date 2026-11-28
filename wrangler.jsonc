@@ -10,7 +10,8 @@
   },
   "assets": {
     "directory": "./dist",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": true
   },
   "vars": {
     "APP_ENV": "development"
@@ -28,11 +29,14 @@
       "vars": {
         "APP_ENV": "production",
         "ACCESS_TEAM_DOMAIN": "ravendarque.cloudflareaccess.com",
-        "ACCESS_APPROVE_AUD": "faea364600671c7c1c2f3a4f3b38ab79f72c2d19bd3f6c6f53f456db9d7ad271"
+        "ACCESS_APPROVE_AUD": "faea364600671c7c1c2f3a4f3b38ab79f72c2d19bd3f6c6f53f456db9d7ad271",
+        "GITHUB_APP_ID": "",
+        "ENGAGE_RELEASES_URL": "https://engage.oneloneraven.com/releases"
       },
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS"
+        "binding": "ASSETS",
+        "run_worker_first": true
       },
       "d1_databases": [
         {
@@ -55,7 +59,8 @@
       },
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS"
+        "binding": "ASSETS",
+        "run_worker_first": true
       },
       "d1_databases": [
         {
@@ -83,11 +88,17 @@
     },
     "e2e": {
       "vars": {
-        "APP_ENV": "e2e"
+        "APP_ENV": "e2e",
+        "ADMIN_ACCESS_CHECK": "off",
+        "OWNER_EMAIL": "dev@localhost",
+        "GITHUB_APP_ID": "1",
+        "GITHUB_API_URL": "http://localhost:4174",
+        "ENGAGE_RELEASES_URL": "http://localhost:4173/releases"
       },
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS"
+        "binding": "ASSETS",
+        "run_worker_first": true
       },
       "d1_databases": [
         {

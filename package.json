@@ -15,7 +15,7 @@
     "build": "vite build",
     "preview": "pnpm build && wrangler d1 migrations apply DB --local --env e2e && wrangler dev --env e2e",
     "test:e2e": "wdio run wdio.conf.js",
-    "e2e:server": "pnpm build && wrangler d1 migrations apply DB --local --env e2e && wrangler dev --env e2e --port 4173"
+    "e2e:server": "pnpm build && wrangler d1 migrations apply DB --local --env e2e && node scripts/e2e-server.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",
