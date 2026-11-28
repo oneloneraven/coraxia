@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearAccessKeyCache, ownerIdentity, verifyAccessJwt } from "../src/lib/access.js";
+import { clearAccessKeyCache, ownerIdentity, serviceIdentity, verifyAccessJwt } from "../src/lib/access.js";
 
 const TEAM = "example.cloudflareaccess.com";
 const AUD = "test-audience";
@@ -196,5 +196,63 @@ describe("ownerIdentity", () => {
     });
     expect(await ownerIdentity(bare, { ...off, APP_ENV: "production" }, undefined)).toBeNull();
     expect(await ownerIdentity(bare, { ...off, APP_ENV: "preview" }, undefined)).toBeNull();
+  });
+});
+
+describe("serviceIdentity", () => {
+  const CLIENT = "engage-client.access";
+  const AUDIENCE = "results-audience";
+  const target = { aud: AUDIENCE, clientId: CLIENT };
+  const env = { ACCESS_TEAM_DOMAIN: TEAM };
+  const options = () => ({ fetchImpl: certs(), nowS: NOW });
+  const request = token =>
+    new Request("https://api.example.test/v1/approvals", { headers: { "Cf-Access-Jwt-Assertion": token } });
+  const serviceToken = (claims = {}) =>
+    sign({ aud: [AUDIENCE], email: undefined, common_name: CLIENT, type: "app", ...claims });
+
+  it("a service token for the application is accepted", async () => {
+    expect(await serviceIdentity(request(await serviceToken()), env, target, options())).toEqual({ clientId: CLIENT });
+  });
+
+  it("the owner's JWT is refused", async () => {
+    expect(await serviceIdentity(request(await sign({ aud: [AUDIENCE] })), env, target, options())).toBeNull();
+  });
+
+  it("a token carrying an email is refused even with the client's common name", async () => {
+    const token = await serviceToken({ email: "owner@example.test" });
+    expect(await serviceIdentity(request(token), env, target, options())).toBeNull();
+  });
+
+  it("another audience or another client is refused", async () => {
+    expect(await serviceIdentity(request(await serviceToken({ aud: [AUD] })), env, target, options())).toBeNull();
+    expect(
+      await serviceIdentity(
+        request(await serviceToken({ common_name: "someone-else.access" })),
+        env,
+        target,
+        options(),
+      ),
+    ).toBeNull();
+  });
+
+  it("anything missing from the configuration refuses everything", async () => {
+    const token = await serviceToken();
+    for (const [environment, wanted] of [
+      [env, { aud: "", clientId: CLIENT }],
+      [env, { aud: AUDIENCE, clientId: "" }],
+      [{}, target],
+    ]) {
+      expect(await serviceIdentity(request(token), environment, wanted, options())).toBeNull();
+    }
+  });
+
+  it("no token or an expired one is refused", async () => {
+    expect(await serviceIdentity(new Request("https://api.example.test/v1/approvals"), env, target)).toBeNull();
+    expect(await serviceIdentity(request(await serviceToken({ exp: NOW - 61 })), env, target, options())).toBeNull();
+  });
+
+  it("never skips the check, even in e2e", async () => {
+    const bypass = { ...env, APP_ENV: "e2e", ADMIN_ACCESS_CHECK: "off" };
+    expect(await serviceIdentity(new Request("https://localhost/v1/approvals"), bypass, target)).toBeNull();
   });
 });

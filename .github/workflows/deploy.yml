@@ -62,4 +62,4 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           VERSION: ${{ github.ref_name }}
-        run: pnpm exec wrangler deploy --env production --var "RELEASE_VERSION:$VERSION" --tag "$VERSION"
+        run: pnpm exec wrangler deploy --env production --var "RELEASE_VERSION:$VERSION" --var "CLOUDFLARE_ACCOUNT_ID:$CLOUDFLARE_ACCOUNT_ID" --tag "$VERSION"

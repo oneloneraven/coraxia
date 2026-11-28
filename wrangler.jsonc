@@ -37,7 +37,11 @@
         "ACCESS_TEAM_DOMAIN": "ravendarque.cloudflareaccess.com",
         "ACCESS_APPROVE_AUD": "faea364600671c7c1c2f3a4f3b38ab79f72c2d19bd3f6c6f53f456db9d7ad271",
         "GITHUB_APP_ID": "",
-        "ENGAGE_RELEASES_URL": "https://engage.oneloneraven.com/releases"
+        "ENGAGE_RELEASES_URL": "https://engage.oneloneraven.com/releases",
+        "ACCESS_APPROVALS_AUD": "395c4fb334231376c5b589dfe91ce6e641a2777949d5632dd49f867d99e8b64e",
+        "ACCESS_MINTS_AUD": "bfb790556fdf9916d477b8b2ddf47e9f36d236ebec22252ec63dbf100da0e81b",
+        "APPROVALS_CLIENT_ID": "",
+        "MINTS_CLIENT_ID": ""
       },
       "assets": {
         "directory": "./dist",
