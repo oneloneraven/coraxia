@@ -3,7 +3,7 @@ const CLOCK_SKEW_S = 60;
 const SKIPPABLE_ENVIRONMENTS = ["e2e", "development"];
 
 /** @typedef {JsonWebKey & { kid?: string }} AccessKey */
-/** @typedef {{ email: string, iat: number, exp: number }} AccessIdentity */
+/** @typedef {{ email: string, iat: number, exp: number, claimNames: string[] }} AccessIdentity */
 
 /** @type {{ teamDomain: string, keys: AccessKey[], at: number } | null} */
 let cachedKeys = null;
@@ -95,7 +95,7 @@ export async function verifyAccessJwt(token, options) {
   const nowS = options.nowS ?? Date.now() / 1000;
   if (iat - CLOCK_SKEW_S > nowS) return null;
   if (options.maxAgeSeconds !== undefined && nowS - iat > options.maxAgeSeconds) return null;
-  return { email, iat, exp };
+  return { email, iat, exp, claimNames: Object.keys(claims ?? {}) };
 }
 
 /**
@@ -109,7 +109,7 @@ export async function verifyAccessJwt(token, options) {
 export async function ownerIdentity(request, env, aud, options = {}) {
   if (env.ADMIN_ACCESS_CHECK === "off" && SKIPPABLE_ENVIRONMENTS.includes(env.APP_ENV ?? "")) {
     const nowS = Math.floor(options.nowS ?? Date.now() / 1000);
-    return { email: "dev@localhost", iat: nowS, exp: nowS + 60 };
+    return { email: "dev@localhost", iat: nowS, exp: nowS + 60, claimNames: [] };
   }
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
   const owner = env.OWNER_EMAIL?.trim().toLowerCase();

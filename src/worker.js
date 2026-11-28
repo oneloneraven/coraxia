@@ -1,7 +1,9 @@
+import { routeApprove } from "./approve/routes.js";
+
 export default {
   /**
    * @param {Request} request
-   * @param {{ ASSETS: { fetch: (request: Request) => Promise<Response> }, APP_ENV: string, RELEASE_VERSION?: string }} env
+   * @param {import("./approve/routes.js").ApproveEnv & { ASSETS: { fetch: (request: Request) => Promise<Response> }, APP_ENV: string, RELEASE_VERSION?: string }} env
    * @returns {Promise<Response>}
    */
   async fetch(request, env) {
@@ -12,6 +14,7 @@ export default {
         { headers: { "Cache-Control": "no-store" } },
       );
     }
+    if (pathname === "/approve" || pathname.startsWith("/approve/")) return routeApprove(request, env);
     return env.ASSETS.fetch(request);
   },
 };
