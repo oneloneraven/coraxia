@@ -14,7 +14,10 @@ policies[REPO].plan = structuredClone(policies[REPO].preview);
 policies[REPO].plan.workflows[0].path = ".github/workflows/infra.yml";
 policies[REPO].preview.workflows.push({ path: ".github/workflows/preview-db.yml", ref: "refs/heads/main" });
 policies[REPO].beta = structuredClone(policies[REPO].preview);
-policies[REPO].beta.workflows = [{ path: ".github/workflows/deploy-beta.yml", ref: "refs/heads/main" }];
+policies[REPO].beta.workflows = [
+  { path: ".github/workflows/deploy-beta.yml", ref: "refs/heads/main" },
+  { path: ".github/workflows/deploy-beta.yml", ref: "refs/tags/v*" },
+];
 
 const b64url = value =>
   btoa(String.fromCharCode(...(typeof value === "string" ? new TextEncoder().encode(value) : value)))
@@ -468,13 +471,68 @@ describe("unattended mints", () => {
     expect((await rows("mints")).map(row => row.environment)).toEqual(["beta", "beta"]);
   });
 
-  test("a beta claim on a pull request is refused, because beta names main only", async () => {
+  const betaFrom = (ref, overrides = {}) => ({
+    environment: "beta",
+    event_name: "push",
+    ref,
+    job_workflow_ref: `${REPO}/.github/workflows/deploy-beta.yml@${ref}`,
+    ...overrides,
+  });
+
+  test("a beta deploy from a release tag mints without an approval", async () => {
+    const stub = cloudflare();
+    for (const [index, overrides] of [{}, { event_name: "workflow_dispatch" }, { environment: undefined }].entries()) {
+      const response = await call({
+        claims: betaFrom("refs/tags/v1.2.3", { run_id: String(5000 + index), ...overrides }),
+        stub,
+      });
+      expect(response.status, JSON.stringify(overrides)).toBe(200);
+    }
+    expect((await rows("mints")).map(row => [row.environment, row.approval_id])).toEqual([
+      ["beta", null],
+      ["beta", null],
+      ["beta", null],
+    ]);
+    expect(await rows("approvals")).toEqual([]);
+  });
+
+  test("a beta deploy from a branch other than main is refused", async () => {
+    const stub = cloudflare();
+    for (const ref of [
+      "refs/heads/feature",
+      "refs/heads/v1.2.3",
+      "refs/tags/release-1",
+      "refs/tags/v1/x",
+      "refs/tags/v",
+    ]) {
+      expect((await call({ claims: betaFrom(ref), stub })).status, ref).toBe(403);
+      expect((await call({ claims: betaFrom(ref, { environment: undefined }), stub })).status, ref).toBe(403);
+    }
+    expect(stub.requests).toEqual([]);
+    expect(await rows("mints")).toEqual([]);
+  });
+
+  test("a preview workflow from a tag is refused", async () => {
+    const stub = cloudflare();
+    const claims = {
+      environment: undefined,
+      event_name: "push",
+      ref: "refs/tags/v1.2.3",
+      job_workflow_ref: `${REPO}/.github/workflows/preview-db.yml@refs/tags/v1.2.3`,
+    };
+    expect((await call({ claims, stub })).status).toBe(403);
+    expect((await call({ claims: { ...claims, environment: "preview" }, stub })).status).toBe(403);
+    expect(stub.requests).toEqual([]);
+  });
+
+  test("a beta claim on a pull request is refused", async () => {
     const claims = previewClaims({
       environment: "beta",
       job_workflow_ref: `${REPO}/.github/workflows/deploy-beta.yml@refs/pull/12/merge`,
     });
     expect((await call({ claims })).status).toBe(403);
     expect(await rows("mints")).toEqual([]);
+    expect(JSON.parse((await rows("audit"))[0].detail).reason).toBe("event");
   });
 
   test("a workflow two no-approval entries both allow is refused", async () => {

@@ -188,16 +188,37 @@ describe("validation", () => {
     }
   });
 
-  test("a beta entry is valid and names main only", () => {
+  test("a beta entry may name main or release tags", () => {
     const policies = valid();
     const app = policies["example-owner/example-app"];
     app.beta = structuredClone(app.production);
-    app.beta.workflows = [{ path: ".github/workflows/deploy-beta.yml", ref: "refs/heads/main" }];
-    expect(validatePolicies(policies)).toEqual([]);
-    for (const ref of ["refs/pull/*/merge", "refs/tags/v*", "refs/heads/feature"]) {
-      app.beta.workflows[0].ref = ref;
-      expect(problems(policies)).toContain("example-app.beta.workflows[0].ref: ");
+    for (const ref of ["refs/heads/main", "refs/tags/v*"]) {
+      app.beta.workflows = [{ path: ".github/workflows/deploy-beta.yml", ref }];
+      expect(validatePolicies(policies), ref).toEqual([]);
     }
+  });
+
+  test("a beta entry naming a branch other than main fails validation", () => {
+    const policies = valid();
+    const app = policies["example-owner/example-app"];
+    app.beta = structuredClone(app.production);
+    for (const ref of [
+      "refs/pull/*/merge",
+      "refs/heads/feature",
+      "refs/heads/*",
+      "refs/tags/*",
+      "refs/tags/v1.2.3",
+      "refs/tags/release-*",
+    ]) {
+      app.beta.workflows = [{ path: ".github/workflows/deploy-beta.yml", ref }];
+      expect(problems(policies), ref).toContain("example-app.beta.workflows[0].ref: ");
+    }
+  });
+
+  test("preview and plan entries still take no tag", () => {
+    const policies = valid();
+    policies["example-owner/example-app"].preview.workflows[0].ref = "refs/tags/v*";
+    expect(problems(policies)).toContain("example-app.preview.workflows[0].ref: ");
   });
 
   test("a beta policy is found by repository and environment", () => {
