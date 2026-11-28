@@ -23,6 +23,7 @@ Read a doc when the work touches it, not up front.
 - Code is reviewed against [coding standards](docs/coding-standards.md); hold it to the [engineering standards](.claude/skills/engineering-standards/SKILL.md).
 - No comments by default; one line for a "why" the code can't express: [comments](docs/coding-standards.md#comments-and-docs).
 - Privacy and data rules: [privacy](docs/privacy.md), [record of processing](docs/data-protection.md).
+- Publish the ethics and privacy pages from the shared base in `docs/public/`, and keep their shared sections identical to it: public pages runbook (in the vault).
 - ADRs, specs, plans, runbooks, the threat model and architecture docs are written in `oneloneraven-vault/coraxia/`, never here. Keep the threat model current whenever a trust boundary moves.
 - Raise security-sensitive issues in `oneloneraven-vault`, not here. Never copy vault content into this repository, its issues, PRs or commits.
 - Screen new dependencies and vendors and record each in [the register](docs/dependency-register.md): ADR-0002 (in the vault).
@@ -37,4 +38,7 @@ Read a doc when the work touches it, not up front.
 ## Stack
 
 - Cloudflare identity stack: every project's admin Access application, the login method, the Zero Trust organisation and the Turnstile widgets, in OpenTofu: infra (in the vault). Merging `infra/` is a production change.
-- Never change anything `infra/` manages through an API, an MCP tool or the dashboard. Change it in `infra/` through a PR: infra (in the vault).
+- JavaScript with pnpm, Biome, `tsc` over JSDoc and Vitest: [coding standards](docs/coding-standards.md#javascript-toolchain). Run `pnpm lint && pnpm typecheck && pnpm test` before pushing.
+- A browser app built with Vite and tested end to end with WebdriverIO in Chromium and Firefox (and Safari on macOS in CI for public repos), with axe-core checking WCAG 2.2 AA: [coding standards](docs/coding-standards.md#web-app).
+- Cloudflare Workers, deployed by wrangler from release tags; infrastructure in OpenTofu: [coding standards](docs/coding-standards.md#cloudflare-and-opentofu), infra (in the vault). Merging `infra/` is a production change.
+- Never change anything `infra/` manages, or add to a zone it manages, through an API, an MCP tool or the dashboard. Change it in `infra/` through a PR: "Changing infrastructure" in the infra README (in the vault).

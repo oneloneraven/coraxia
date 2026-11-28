@@ -3,13 +3,22 @@
   "modules": [
     "core",
     "cloudflare-tofu-base",
-    "cloudflare-identity"
+    "cloudflare-identity",
+    "js-toolchain",
+    "web-app",
+    "cloudflare-opentofu"
   ],
   "visibility": "public",
   "flags": {
-    "owner_org": true
+    "admin": false,
+    "beta": false,
+    "d1": true,
+    "owner_org": true,
+    "turnstile": false,
+    "zone_shared": true
   },
   "skipped": {
+    "github:cloudflare-opentofu:1": "Deploys are brokered by Coraxia itself (spec 3); its first deploy is by hand",
     "manual:cloudflare-identity:3": "Existing admin sections and widgets move in through the #122 migration runbook, not added fresh"
   },
   "exceptions": []
