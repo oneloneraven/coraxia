@@ -40,8 +40,8 @@
         "ENGAGE_RELEASES_URL": "https://engage.oneloneraven.com/releases",
         "ACCESS_APPROVALS_AUD": "395c4fb334231376c5b589dfe91ce6e641a2777949d5632dd49f867d99e8b64e",
         "ACCESS_MINTS_AUD": "bfb790556fdf9916d477b8b2ddf47e9f36d236ebec22252ec63dbf100da0e81b",
-        "APPROVALS_CLIENT_ID": "",
-        "MINTS_CLIENT_ID": ""
+        "APPROVALS_CLIENT_ID": "0e73b56d33ebfb1800ef7135e9fa78d5.access",
+        "MINTS_CLIENT_ID": "0cb01d09656cb997714a8d2fd12d4460.access"
       },
       "assets": {
         "directory": "./dist",
