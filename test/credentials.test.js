@@ -12,6 +12,9 @@ policies[REPO].production.workflows.push({ path: ".github/workflows/promote.yml"
 policies[REPO].infra = structuredClone(policies[REPO].production);
 policies[REPO].plan = structuredClone(policies[REPO].preview);
 policies[REPO].plan.workflows[0].path = ".github/workflows/infra.yml";
+policies[REPO].preview.workflows.push({ path: ".github/workflows/preview-db.yml", ref: "refs/heads/main" });
+policies[REPO].beta = structuredClone(policies[REPO].preview);
+policies[REPO].beta.workflows = [{ path: ".github/workflows/deploy-beta.yml", ref: "refs/heads/main" }];
 
 const b64url = value =>
   btoa(String.fromCharCode(...(typeof value === "string" ? new TextEncoder().encode(value) : value)))
@@ -391,6 +394,125 @@ describe("preview and plan runs", () => {
     expect((await call({ claims: previewClaims() })).status).toBe(200);
     expect((await call({ claims: previewClaims({ run_id: "4243" }) })).status).toBe(200);
     expect(await rows("mints")).toHaveLength(2);
+  });
+});
+
+const pushToMain = (workflow, overrides = {}) => ({
+  environment: undefined,
+  event_name: "push",
+  ref: "refs/heads/main",
+  job_workflow_ref: `${REPO}/.github/workflows/${workflow}@refs/heads/main`,
+  ...overrides,
+});
+
+describe("unattended mints", () => {
+  test("a push to main from a workflow the preview entry names mints preview without an approval", async () => {
+    const stub = cloudflare();
+    const response = await call({ claims: pushToMain("preview-db.yml"), stub });
+    expect(response.status).toBe(200);
+    expect(stub.requests[0].body.name).toBe(`Coraxia: ${REPO} preview run 4242`);
+    expect(stub.requests[0].body.policies).toEqual(policies[REPO].preview.policies);
+    expect(await rows("mints")).toMatchObject([{ approval_id: null, environment: "preview", token_id: "token-id-1" }]);
+    expect(await rows("approvals")).toEqual([]);
+    expect(JSON.parse((await rows("audit"))[0].detail)).toMatchObject({ environment: "preview" });
+  });
+
+  test("a push from another branch is refused", async () => {
+    const stub = cloudflare();
+    const claims = pushToMain("preview-db.yml", {
+      ref: "refs/heads/feature",
+      job_workflow_ref: `${REPO}/.github/workflows/preview-db.yml@refs/heads/feature`,
+    });
+    expect((await call({ claims, stub })).status).toBe(403);
+    expect((await call({ claims: { ...claims, environment: "preview" }, stub })).status).toBe(403);
+    expect((await call({ claims: { ...claims, environment: "beta" }, stub })).status).toBe(403);
+    for (const event_name of ["schedule", "release", "pull_request_target"]) {
+      expect((await call({ claims: pushToMain("preview-db.yml", { event_name }), stub })).status).toBe(403);
+    }
+    expect(stub.requests).toEqual([]);
+    expect(await rows("mints")).toEqual([]);
+    const reasons = (await rows("audit")).map(row => JSON.parse(row.detail).reason);
+    expect(reasons).toContain("environment");
+    expect(reasons).toContain("event");
+  });
+
+  test("a dispatch from main of a workflow the preview entry names mints preview", async () => {
+    const stub = cloudflare();
+    const response = await call({ claims: pushToMain("preview-db.yml", { event_name: "workflow_dispatch" }), stub });
+    expect(response.status).toBe(200);
+    expect(await rows("mints")).toMatchObject([{ approval_id: null, environment: "preview" }]);
+  });
+
+  test("a dispatch from another branch is refused", async () => {
+    const stub = cloudflare();
+    const claims = pushToMain("preview-db.yml", {
+      event_name: "workflow_dispatch",
+      ref: "refs/heads/feature",
+      job_workflow_ref: `${REPO}/.github/workflows/preview-db.yml@refs/heads/feature`,
+    });
+    expect((await call({ claims, stub })).status).toBe(403);
+    expect((await call({ claims: { ...claims, environment: "preview" }, stub })).status).toBe(403);
+    expect(stub.requests).toEqual([]);
+  });
+
+  test("a beta deploy from main mints without an approval", async () => {
+    const stub = cloudflare();
+    const claims = pushToMain("deploy-beta.yml", { environment: "beta" });
+    const response = await call({ claims, stub });
+    expect(response.status).toBe(200);
+    expect(stub.requests[0].body.name).toBe(`Coraxia: ${REPO} beta run 4242`);
+    expect(await rows("mints")).toMatchObject([{ approval_id: null, environment: "beta" }]);
+    expect(await rows("approvals")).toEqual([]);
+    const picked = await call({ claims: pushToMain("deploy-beta.yml", { run_id: "4243" }), stub });
+    expect(picked.status).toBe(200);
+    expect((await rows("mints")).map(row => row.environment)).toEqual(["beta", "beta"]);
+  });
+
+  test("a beta claim on a pull request is refused, because beta names main only", async () => {
+    const claims = previewClaims({
+      environment: "beta",
+      job_workflow_ref: `${REPO}/.github/workflows/deploy-beta.yml@refs/pull/12/merge`,
+    });
+    expect((await call({ claims })).status).toBe(403);
+    expect(await rows("mints")).toEqual([]);
+  });
+
+  test("a workflow two no-approval entries both allow is refused", async () => {
+    const both = structuredClone(policies);
+    both[REPO].plan.workflows.push({ path: ".github/workflows/preview-db.yml", ref: "refs/heads/main" });
+    const stub = cloudflare();
+    const env = { ...baseEnv, BROKER_POLICIES: JSON.stringify(both) };
+    expect((await call({ claims: pushToMain("preview-db.yml"), env, stub })).status).toBe(403);
+    expect(stub.requests).toEqual([]);
+    expect(JSON.parse((await rows("audit"))[0].detail).reason).toBe("environment");
+  });
+
+  test("an environment claim wins over the policy's workflows", async () => {
+    const both = structuredClone(policies);
+    both[REPO].plan.workflows.push({ path: ".github/workflows/preview-db.yml", ref: "refs/heads/main" });
+    const env = { ...baseEnv, BROKER_POLICIES: JSON.stringify(both) };
+    const response = await call({ claims: pushToMain("preview-db.yml", { environment: "preview" }), env });
+    expect(response.status).toBe(200);
+    expect((await rows("mints"))[0].environment).toBe("preview");
+  });
+
+  test("production still needs an approval on a push", async () => {
+    const stub = cloudflare();
+    const promote = pushToMain("promote.yml", { environment: "production" });
+    const refused = await call({ claims: promote, stub });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: "no approval found for this run: approve it in Engage" });
+    expect((await call({ claims: { ...promote, environment: "infra" }, stub })).status).toBe(403);
+    expect(stub.requests).toEqual([]);
+    await approve();
+    expect((await call({ claims: promote, stub })).status).toBe(200);
+  });
+
+  test("a workflow with no environment that only production names is refused", async () => {
+    await approve();
+    const claims = pushToMain("promote.yml");
+    expect((await call({ claims })).status).toBe(403);
+    expect((await rows("approvals"))[0].spent_at).toBeNull();
   });
 });
 

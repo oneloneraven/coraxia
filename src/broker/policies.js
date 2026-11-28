@@ -1,5 +1,7 @@
-export const ENVIRONMENTS = ["production", "infra", "preview", "plan"];
+export const ENVIRONMENTS = ["production", "infra", "preview", "plan", "beta"];
+export const APPROVED_ENVIRONMENTS = ["production", "infra"];
 const PULL_REQUEST_REF = "refs/pull/*/merge";
+const MAIN_REF = "refs/heads/main";
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const OWNER_OR_NAME = /^[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH = /^\.github\/workflows\/[A-Za-z0-9_.-]+\.yml$/;
@@ -65,7 +67,12 @@ function validateEntry(path, environment, entry) {
   for (const field of Object.keys(entry)) {
     if (!ENTRY_FIELDS.includes(field)) problems.push(`${path}.${field.replace(/[^A-Za-z0-9_-]/g, "?")}: unknown field`);
   }
-  const pullRequestOnly = environment === "preview" || environment === "plan";
+  const allowedRefs =
+    environment === "beta"
+      ? [MAIN_REF]
+      : environment === "preview" || environment === "plan"
+        ? [PULL_REQUEST_REF, MAIN_REF]
+        : null;
 
   if (!Array.isArray(entry.workflows) || entry.workflows.length === 0) {
     problems.push(`${path}.workflows: must be a non-empty array`);
@@ -85,8 +92,8 @@ function validateEntry(path, environment, entry) {
       }
       if (typeof rule.ref !== "string" || !REF_PATTERN.test(rule.ref)) {
         problems.push(`${at}.ref: must be a ref or a ref pattern starting refs/`);
-      } else if (pullRequestOnly && rule.ref !== PULL_REQUEST_REF) {
-        problems.push(`${at}.ref: must be ${PULL_REQUEST_REF} for ${environment}`);
+      } else if (allowedRefs && !allowedRefs.includes(rule.ref)) {
+        problems.push(`${at}.ref: must be ${allowedRefs.join(" or ")} for ${environment}`);
       }
     });
   }
