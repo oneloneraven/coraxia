@@ -1,0 +1,26 @@
+{
+  "example-owner/example-app": {
+    "production": {
+      "workflows": [{ "path": ".github/workflows/deploy.yml", "ref": "refs/tags/v*" }],
+      "permissions": ["Workers Scripts Write"],
+      "policies": [
+        {
+          "effect": "allow",
+          "resources": { "com.cloudflare.api.account.00000000000000000000000000000000": "*" },
+          "permission_groups": [{ "id": "00000000000000000000000000000001" }]
+        }
+      ]
+    },
+    "preview": {
+      "workflows": [{ "path": ".github/workflows/preview.yml", "ref": "refs/pull/*/merge" }],
+      "permissions": ["Workers Scripts Write"],
+      "policies": [
+        {
+          "effect": "allow",
+          "resources": { "com.cloudflare.api.account.00000000000000000000000000000000": "*" },
+          "permission_groups": [{ "id": "00000000000000000000000000000002" }]
+        }
+      ]
+    }
+  }
+}
