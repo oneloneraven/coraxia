@@ -13,6 +13,11 @@ output "widget_sitekey" {
   value       = { for key, widget in cloudflare_turnstile_widget.site : key => widget.sitekey }
 }
 
+output "service_token_client_ids" {
+  description = "Each service token's client id, by name. Not secret: Workers use it to check which token called them."
+  value       = { for key, token in cloudflare_zero_trust_access_service_token.this : key => token.client_id }
+}
+
 output "service_tokens" {
   description = "Each service token's client id and secret, by name. Sensitive, so it never prints in the public apply log: read it with tofu output -json service_tokens."
   sensitive   = true
