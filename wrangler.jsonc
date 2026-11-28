@@ -19,14 +19,15 @@
     {
       "binding": "DB",
       "database_name": "coraxia",
-      "database_id": "",
+      "database_id": "4490445a-8032-44ba-a45b-628b50dafe62",
       "migrations_dir": "migrations"
     }
   ],
   "env": {
     "production": {
       "vars": {
-        "APP_ENV": "production"
+        "APP_ENV": "production",
+        "RP_ID": "coraxia.oneloneraven.com"
       },
       "assets": {
         "directory": "./dist",
@@ -36,7 +37,7 @@
         {
           "binding": "DB",
           "database_name": "coraxia",
-          "database_id": "",
+          "database_id": "4490445a-8032-44ba-a45b-628b50dafe62",
           "migrations_dir": "migrations"
         }
       ],
