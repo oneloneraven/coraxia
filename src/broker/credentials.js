@@ -2,15 +2,16 @@ import { audit } from "../lib/audit.js";
 import { log } from "../lib/log.js";
 import { clientIp, isLimited } from "../lib/rate-limit.js";
 import { verifyActionsToken } from "./oidc.js";
-import { allowsWorkflow, loadPolicies, policyFor } from "./policies.js";
+import { allowsWorkflow, APPROVED_ENVIRONMENTS, ENVIRONMENTS, loadPolicies, policyFor } from "./policies.js";
 
 const AUDIENCE = "coraxia";
 const OWNER = "oneloneraven";
 const TOKEN_LIFETIME_MS = 30 * 60 * 1000;
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 const COUNTER = /^[1-9][0-9]{0,14}$/;
-const NEEDS_APPROVAL = ["production", "infra"];
-const PULL_REQUEST_ENVIRONMENTS = { "preview.yml": "preview", "infra.yml": "plan" };
+const NEEDS_APPROVAL = APPROVED_ENVIRONMENTS;
+const UNATTENDED_ENVIRONMENTS = ENVIRONMENTS.filter(name => !APPROVED_ENVIRONMENTS.includes(name));
+const MAIN_REF = "refs/heads/main";
 
 /**
  * @typedef {{
@@ -29,13 +30,32 @@ const reply = (body, status) => Response.json(body, { status, headers: { "Cache-
 /** @param {string} error @param {number} status */
 const refuse = (error, status) => reply({ error }, status);
 
-/** @param {import("./oidc.js").ActionsClaims} claims */
-function pickEnvironment(claims) {
+/** @param {string} jobWorkflowRef the ref after the last @ */
+const refOf = jobWorkflowRef => jobWorkflowRef.slice(jobWorkflowRef.lastIndexOf("@") + 1);
+
+/**
+ * The environment a job asks for: its token's own, or else the one environment without an approval whose policy for this
+ * repository allows its workflow. No match, or more than one, is null.
+ * @param {import("./oidc.js").ActionsClaims} claims
+ * @param {import("./policies.js").Policies} policies
+ * @returns {string | null}
+ */
+function pickEnvironment(claims, policies) {
   if (claims.environment) return claims.environment;
-  if (claims.event_name !== "pull_request") return null;
-  const workflow = /\/\.github\/workflows\/([A-Za-z0-9_.-]+\.yml)@/.exec(claims.job_workflow_ref)?.[1];
-  return (workflow && /** @type {Record<string, string>} */ (PULL_REQUEST_ENVIRONMENTS)[workflow]) || null;
+  const matches = UNATTENDED_ENVIRONMENTS.filter(name => {
+    const entry = policyFor(policies, claims.repository, name);
+    return entry !== null && allowsWorkflow(entry, claims.job_workflow_ref);
+  });
+  return matches.length === 1 ? matches[0] : null;
 }
+
+/**
+ * A job with no approval runs for a pull request, or from main by push or by hand.
+ * @param {import("./oidc.js").ActionsClaims} claims
+ */
+const unattendedEventAllowed = claims =>
+  claims.event_name === "pull_request" ||
+  (["push", "workflow_dispatch"].includes(claims.event_name) && refOf(claims.job_workflow_ref) === MAIN_REF);
 
 /**
  * Exchanges a GitHub Actions OIDC token for a 30-minute Cloudflare token, for a run the policy allows. A production or
@@ -78,7 +98,7 @@ export async function handleDeployCredentials(request, env, options = {}) {
 
   const runId = COUNTER.test(claims.run_id) ? Number(claims.run_id) : null;
   const runAttempt = COUNTER.test(claims.run_attempt) ? Number(claims.run_attempt) : null;
-  const environment = pickEnvironment(claims);
+  const environment = pickEnvironment(claims, policies);
   const detail = { repo: claims.repository, environment, runId, runAttempt };
   /** @param {string} reason @param {number} status @param {string} [message] */
   const refused = async (reason, status, message = "forbidden") => {
@@ -91,7 +111,7 @@ export async function handleDeployCredentials(request, env, options = {}) {
   if (claims.runner_environment !== "github-hosted") return refused("runner", 403);
   if (runId === null || runAttempt === null) return refused("run", 403);
   if (!environment) return refused("environment", 403);
-  if (!NEEDS_APPROVAL.includes(environment) && claims.event_name !== "pull_request") return refused("event", 403);
+  if (!NEEDS_APPROVAL.includes(environment) && !unattendedEventAllowed(claims)) return refused("event", 403);
 
   const entry = policyFor(policies, claims.repository, environment);
   if (!entry) return refused("no-policy", 403);

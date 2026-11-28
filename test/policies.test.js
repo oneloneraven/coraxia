@@ -177,10 +177,36 @@ describe("validation", () => {
     expect(problems(withEntry(entry => (entry.permissions = [1])))).toContain("production.permissions[0]");
   });
 
-  test("a preview or plan entry takes only pull-request merge refs", () => {
+  test("a preview or plan entry takes pull-request merge refs or main, and nothing else", () => {
     const policies = valid();
-    policies["example-owner/example-app"].preview.workflows[0].ref = "refs/heads/main";
-    expect(problems(policies)).toContain("example-app.preview.workflows[0].ref: ");
+    const preview = policies["example-owner/example-app"].preview;
+    preview.workflows[0].ref = "refs/heads/main";
+    expect(validatePolicies(policies)).toEqual([]);
+    for (const ref of ["refs/heads/feature", "refs/heads/*", "refs/tags/v*", "refs/pull/*/head"]) {
+      preview.workflows[0].ref = ref;
+      expect(problems(policies)).toContain("example-app.preview.workflows[0].ref: ");
+    }
+  });
+
+  test("a beta entry is valid and names main only", () => {
+    const policies = valid();
+    const app = policies["example-owner/example-app"];
+    app.beta = structuredClone(app.production);
+    app.beta.workflows = [{ path: ".github/workflows/deploy-beta.yml", ref: "refs/heads/main" }];
+    expect(validatePolicies(policies)).toEqual([]);
+    for (const ref of ["refs/pull/*/merge", "refs/tags/v*", "refs/heads/feature"]) {
+      app.beta.workflows[0].ref = ref;
+      expect(problems(policies)).toContain("example-app.beta.workflows[0].ref: ");
+    }
+  });
+
+  test("a beta policy is found by repository and environment", () => {
+    const policies = valid();
+    policies["example-owner/example-app"].beta = structuredClone(policies["example-owner/example-app"].production);
+    policies["example-owner/example-app"].beta.workflows = [
+      { path: ".github/workflows/deploy-beta.yml", ref: "refs/heads/main" },
+    ];
+    expect(policyFor(policies, "example-owner/example-app", "beta")).not.toBeNull();
   });
 
   test("unknown fields in an entry are refused", () => {
