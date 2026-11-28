@@ -1,0 +1,174 @@
+import { audit } from "../lib/audit.js";
+import { log } from "../lib/log.js";
+import { clientIp, isLimited } from "../lib/rate-limit.js";
+import { verifyActionsToken } from "./oidc.js";
+import { allowsWorkflow, loadPolicies, policyFor } from "./policies.js";
+
+const AUDIENCE = "coraxia";
+const OWNER = "oneloneraven";
+const TOKEN_LIFETIME_MS = 30 * 60 * 1000;
+const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+const COUNTER = /^[1-9][0-9]{0,14}$/;
+const NEEDS_APPROVAL = ["production", "infra"];
+const PULL_REQUEST_ENVIRONMENTS = { "preview.yml": "preview", "infra.yml": "plan" };
+
+/**
+ * @typedef {{
+ *   DB: import("../lib/db.js").Database,
+ *   BROKER_LIMITER?: import("../lib/rate-limit.js").RateLimiter,
+ *   BROKER_POLICIES?: string,
+ *   CLOUDFLARE_BROKER_TOKEN?: string,
+ *   CLOUDFLARE_ACCOUNT_ID?: string,
+ *   APP_ENV?: string,
+ *   RELEASE_VERSION?: string,
+ * }} CredentialsEnv
+ */
+
+/** @param {unknown} body @param {number} status */
+const reply = (body, status) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+/** @param {string} error @param {number} status */
+const refuse = (error, status) => reply({ error }, status);
+
+/** @param {import("./oidc.js").ActionsClaims} claims */
+function pickEnvironment(claims) {
+  if (claims.environment) return claims.environment;
+  if (claims.event_name !== "pull_request") return null;
+  const workflow = /\/\.github\/workflows\/([A-Za-z0-9_.-]+\.yml)@/.exec(claims.job_workflow_ref)?.[1];
+  return (workflow && /** @type {Record<string, string>} */ (PULL_REQUEST_ENVIRONMENTS)[workflow]) || null;
+}
+
+/**
+ * Exchanges a GitHub Actions OIDC token for a 30-minute Cloudflare token, for a run the policy allows. A production or
+ * infra run needs its approval, which is spent in one statement before the mint and restored if the mint fails.
+ * @param {Request} request
+ * @param {CredentialsEnv} env
+ * @param {{ fetchJwks?: () => Promise<{ keys: import("./oidc.js").Jwk[] }>, fetchImpl?: typeof fetch, now?: number }} [options]
+ * @returns {Promise<Response>}
+ */
+export async function handleDeployCredentials(request, env, options = {}) {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  if (await isLimited(env.BROKER_LIMITER, `broker:${clientIp(request)}`)) return refuse("rate-limited", 429);
+
+  const policies = loadPolicies(env);
+  if (!policies) {
+    log(env, "error", "broker.no-policies");
+    return refuse("the broker has no policies", 503);
+  }
+  if (!env.CLOUDFLARE_BROKER_TOKEN || !env.CLOUDFLARE_ACCOUNT_ID) {
+    log(env, "error", "broker.not-configured");
+    return refuse("the broker is not configured", 503);
+  }
+
+  const presented = /^Bearer (.+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  if (!presented) return refuse("unauthorised", 401);
+  /** @type {import("./oidc.js").ActionsClaims} */
+  let claims;
+  try {
+    claims = await verifyActionsToken(presented, {
+      audience: AUDIENCE,
+      now: options.now,
+      fetchJwks: options.fetchJwks,
+    });
+  } catch (error) {
+    log(env, "warn", "broker.token-refused", {
+      reason: /** @type {{ reason?: string }} */ (error).reason ?? "unknown",
+    });
+    return refuse("unauthorised", 401);
+  }
+
+  const runId = COUNTER.test(claims.run_id) ? Number(claims.run_id) : null;
+  const runAttempt = COUNTER.test(claims.run_attempt) ? Number(claims.run_attempt) : null;
+  const environment = pickEnvironment(claims);
+  const detail = { repo: claims.repository, environment, runId, runAttempt };
+  /** @param {string} reason @param {number} status @param {string} [message] */
+  const refused = async (reason, status, message = "forbidden") => {
+    await audit(env.DB, "credential.refused", { ...detail, reason });
+    log(env, "warn", "broker.refused", { ...detail, reason });
+    return refuse(message, status);
+  };
+
+  if (claims.repository_owner !== OWNER || !claims.repository.startsWith(`${OWNER}/`)) return refused("owner", 403);
+  if (claims.runner_environment !== "github-hosted") return refused("runner", 403);
+  if (runId === null || runAttempt === null) return refused("run", 403);
+  if (!environment) return refused("environment", 403);
+  if (!NEEDS_APPROVAL.includes(environment) && claims.event_name !== "pull_request") return refused("event", 403);
+
+  const entry = policyFor(policies, claims.repository, environment);
+  if (!entry) return refused("no-policy", 403);
+  if (!allowsWorkflow(entry, claims.job_workflow_ref)) return refused("workflow", 403);
+
+  /** @type {string | null} */
+  let approvalId = null;
+  if (NEEDS_APPROVAL.includes(environment)) {
+    const now = new Date(options.now ?? Date.now()).toISOString();
+    const spent = await env.DB.prepare(
+      "UPDATE approvals SET spent_at = ? WHERE repo = ? COLLATE NOCASE AND environment = ? AND sha = ? AND run_id = ? AND run_attempt = ? AND spent_at IS NULL AND expires_at > ? RETURNING id",
+    )
+      .bind(now, claims.repository, environment, claims.sha, runId, runAttempt, now)
+      .first();
+    if (!spent) {
+      const issued = await env.DB.prepare(
+        "SELECT 1 FROM approvals WHERE repo = ? COLLATE NOCASE AND environment = ? AND sha = ? AND run_id = ? AND run_attempt = ? AND spent_at IS NOT NULL",
+      )
+        .bind(claims.repository, environment, claims.sha, runId, runAttempt)
+        .first();
+      return issued
+        ? refused("already-issued", 409, "already-issued")
+        : refused("no-approval", 403, "no approval found for this run: approve it in Engage");
+    }
+    approvalId = String(spent.id);
+  }
+
+  const expiresAt = new Date((options.now ?? Date.now()) + TOKEN_LIFETIME_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
+  /** @param {string} reason @param {string | null} [tokenId] */
+  const failMint = async (reason, tokenId = null) => {
+    if (approvalId) await env.DB.prepare("UPDATE approvals SET spent_at = NULL WHERE id = ?").bind(approvalId).run();
+    await audit(env.DB, "credential.mint-failed", { ...detail, reason, ...(tokenId && { tokenId }) });
+    log(env, "error", "broker.mint-failed", { ...detail, reason });
+    return refuse("mint-failed", 502);
+  };
+
+  /** @type {{ id: string, value: string }} */
+  let minted;
+  try {
+    const response = await fetchImpl(`${CLOUDFLARE_API}/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/tokens`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.CLOUDFLARE_BROKER_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: `Coraxia: ${claims.repository} ${environment} run ${runId}`,
+        policies: entry.policies,
+        expires_on: expiresAt,
+      }),
+    });
+    const body = /** @type {{ success?: boolean, result?: { id?: string, value?: string } }} */ (await response.json());
+    if (!response.ok || !body.success || !body.result?.id || !body.result.value)
+      throw new Error(`cloudflare-${response.status}`);
+    minted = { id: body.result.id, value: body.result.value };
+  } catch (error) {
+    return failMint(error instanceof Error && /^cloudflare-\d+$/.test(error.message) ? error.message : "unreachable");
+  }
+
+  try {
+    await env.DB.prepare(
+      "INSERT INTO mints (approval_id, repo, environment, run_id, run_attempt, token_id, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(approvalId, claims.repository, environment, runId, runAttempt, minted.id, expiresAt)
+      .run();
+  } catch {
+    let revoked = false;
+    try {
+      const response = await fetchImpl(
+        `${CLOUDFLARE_API}/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/tokens/${encodeURIComponent(minted.id)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${env.CLOUDFLARE_BROKER_TOKEN}` },
+        },
+      );
+      revoked = response.ok;
+    } catch {}
+    return failMint(revoked ? "record-failed-revoked" : "record-failed-not-revoked", minted.id);
+  }
+
+  await audit(env.DB, "credential.minted", { ...detail, tokenId: minted.id, approvalId });
+  return reply({ token: minted.value, expiresAt }, 200);
+}
