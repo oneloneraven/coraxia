@@ -25,4 +25,3 @@ Last checked against both lists on 2026-11-28.
 | Cloudflare (hosting, DNS, R2) | Hosting the Worker, DNS and the infrastructure state bucket | Cloudflare, Inc. | No | Allowed |
 | wrangler | Deploying and previewing the Worker | Cloudflare, Inc. | No | Allowed |
 | `@cloudflare/vitest-plugin` | Running unit tests against D1 in the Workers runtime | Cloudflare, Inc. | No | Allowed |
-| `@simplewebauthn/server` (not adopted) | Verifying passkey registrations and sign-ins | Matthew Miller (independent open source) | Indirectly: its runtime tree includes `tsyringe` and `tslib`, published by Microsoft, among about 20 packages | Rejected. Passkey checks are about 200 lines on WebCrypto, so the free-tool exception does not apply, and a smaller tree is better for the code that guards credential minting. Coraxia verifies passkeys itself. |
