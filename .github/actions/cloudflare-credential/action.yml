@@ -1,0 +1,15 @@
+name: Get a Cloudflare credential from Coraxia
+description: Swaps the job's GitHub identity for a 30-minute Cloudflare token and sets it as CLOUDFLARE_API_TOKEN for the rest of the job. The job needs permissions id-token write.
+inputs:
+  url:
+    description: Coraxia's credential endpoint.
+    required: false
+    default: https://coraxia.oneloneraven.com/v1/deploy-credentials
+runs:
+  using: composite
+  steps:
+    - name: Request the credential
+      shell: bash
+      env:
+        CORAXIA_URL: ${{ inputs.url }}
+      run: bash "$GITHUB_ACTION_PATH/request.sh"
