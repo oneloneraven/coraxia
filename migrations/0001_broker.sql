@@ -1,26 +1,3 @@
-CREATE TABLE passkeys (
-  credential_id TEXT PRIMARY KEY,
-  public_key TEXT NOT NULL,
-  algorithm INTEGER NOT NULL CHECK (algorithm IN (-7, -8)),
-  label TEXT NOT NULL,
-  sign_count INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  last_used_at TEXT
-);
-
-CREATE TABLE challenges (
-  id TEXT PRIMARY KEY,
-  purpose TEXT NOT NULL CHECK (purpose IN ('register', 'approve', 'add-passkey', 'remove-passkey')),
-  repo TEXT,
-  environment TEXT,
-  sha TEXT,
-  run_id INTEGER,
-  run_attempt INTEGER,
-  subject TEXT,
-  expires_at TEXT NOT NULL,
-  used_at TEXT
-);
-
 CREATE TABLE approvals (
   id TEXT PRIMARY KEY,
   repo TEXT NOT NULL,
@@ -28,7 +5,7 @@ CREATE TABLE approvals (
   sha TEXT NOT NULL,
   run_id INTEGER NOT NULL,
   run_attempt INTEGER NOT NULL,
-  credential_id TEXT NOT NULL,
+  access_iat INTEGER NOT NULL,
   approved_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   expires_at TEXT NOT NULL,
   spent_at TEXT

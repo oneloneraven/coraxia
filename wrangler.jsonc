@@ -27,7 +27,8 @@
     "production": {
       "vars": {
         "APP_ENV": "production",
-        "RP_ID": "coraxia.oneloneraven.com"
+        "ACCESS_TEAM_DOMAIN": "ravendarque.cloudflareaccess.com",
+        "ACCESS_APPROVE_AUD": "faea364600671c7c1c2f3a4f3b38ab79f72c2d19bd3f6c6f53f456db9d7ad271"
       },
       "assets": {
         "directory": "./dist",
