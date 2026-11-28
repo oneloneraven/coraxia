@@ -10,10 +10,12 @@
   },
   "assets": {
     "directory": "./dist",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": true
   },
   "vars": {
-    "APP_ENV": "development"
+    "APP_ENV": "development",
+    "RP_ID": "localhost"
   },
   "d1_databases": [
     {
@@ -27,11 +29,15 @@
     "production": {
       "vars": {
         "APP_ENV": "production",
-        "RP_ID": "coraxia.oneloneraven.com"
+        "RP_ID": "coraxia.oneloneraven.com",
+        "ACCESS_TEAM_DOMAIN": "ravendarque.cloudflareaccess.com",
+        "ACCESS_PASSKEYS_AUD": "fae5be165d9c4517a72c0eef2e3f3190970bca7ca2e81952a1e57a09aebb152e",
+        "ACCESS_APPROVE_AUD": "faea364600671c7c1c2f3a4f3b38ab79f72c2d19bd3f6c6f53f456db9d7ad271"
       },
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS"
+        "binding": "ASSETS",
+        "run_worker_first": true
       },
       "d1_databases": [
         {
@@ -54,7 +60,8 @@
       },
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS"
+        "binding": "ASSETS",
+        "run_worker_first": true
       },
       "d1_databases": [
         {
@@ -82,11 +89,15 @@
     },
     "e2e": {
       "vars": {
-        "APP_ENV": "e2e"
+        "APP_ENV": "e2e",
+        "ADMIN_ACCESS_CHECK": "off",
+        "OWNER_EMAIL": "dev@localhost",
+        "RP_ID": "localhost"
       },
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS"
+        "binding": "ASSETS",
+        "run_worker_first": true
       },
       "d1_databases": [
         {

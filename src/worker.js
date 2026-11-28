@@ -1,7 +1,9 @@
+import { routePasskeys } from "./passkeys/routes.js";
+
 export default {
   /**
    * @param {Request} request
-   * @param {{ ASSETS: { fetch: (request: Request) => Promise<Response> }, APP_ENV: string, RELEASE_VERSION?: string }} env
+   * @param {import("./passkeys/routes.js").PasskeyEnv & { RELEASE_VERSION?: string }} env
    * @returns {Promise<Response>}
    */
   async fetch(request, env) {
@@ -12,6 +14,7 @@ export default {
         { headers: { "Cache-Control": "no-store" } },
       );
     }
+    if (pathname === "/passkeys" || pathname.startsWith("/passkeys/")) return routePasskeys(request, env);
     return env.ASSETS.fetch(request);
   },
 };

@@ -178,6 +178,21 @@ export function registrationOptions(env, challenge) {
 
 /**
  * @param {RelyingParty} env
+ * @param {string} challenge
+ * @param {string[]} credentialIds
+ */
+export function assertionOptions(env, challenge, credentialIds) {
+  return {
+    challenge,
+    rpId: env.RP_ID,
+    allowCredentials: credentialIds.map(id => ({ type: "public-key", id })),
+    userVerification: "required",
+    timeout: 300000,
+  };
+}
+
+/**
+ * @param {RelyingParty} env
  * @param {any} response
  * @param {string} challenge
  * @returns {Promise<{ credentialId: string, publicKey: string, algorithm: number } | null>}

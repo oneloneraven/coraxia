@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <title>Coraxia passkeys</title>
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="masthead">
+        <h1>Passkeys</h1>
+        <p>The passkeys that approve deploys. Keep at least two, on different devices.</p>
+      </header>
+      <section aria-labelledby="registered-heading">
+        <h2 id="registered-heading">Registered passkeys</h2>
+        <p id="empty" class="muted" hidden>No passkeys yet. Register the first one below.</p>
+        <ul id="passkeys" class="rows"></ul>
+      </section>
+      <section aria-labelledby="add-heading">
+        <h2 id="add-heading">Add a passkey</h2>
+        <form id="add" novalidate>
+          <div class="field">
+            <label for="label">Name</label>
+            <input id="label" name="label" type="text" maxlength="80" autocomplete="off" required aria-describedby="label-hint" />
+            <p id="label-hint" class="muted">For example, the device it lives on.</p>
+          </div>
+          <div class="field" id="code-field" hidden>
+            <label for="code">Registration code</label>
+            <input id="code" name="code" type="password" autocomplete="off" spellcheck="false" aria-describedby="code-hint" />
+            <p id="code-hint" class="muted">Needed only for the first passkey.</p>
+          </div>
+          <div class="actions">
+            <button id="submit" class="primary" type="submit">Add passkey</button>
+          </div>
+        </form>
+      </section>
+      <p id="status" class="status" role="status"></p>
+      <p id="error" class="form-error" role="alert"></p>
+    </main>
+    <noscript>Passkeys need JavaScript to run.</noscript>
+    <script type="module" src="/src/ui/passkeys.js"></script>
+  </body>
+</html>

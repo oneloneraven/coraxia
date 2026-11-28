@@ -1,1 +1,4 @@
 # Local Worker secrets for `wrangler dev`. Copy to .dev.vars (gitignored); never commit real values.
+ADMIN_ACCESS_CHECK=off
+OWNER_EMAIL=owner@example.test
+PASSKEY_REGISTRATION_CODE=replace-with-a-long-random-code

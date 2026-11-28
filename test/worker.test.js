@@ -13,3 +13,9 @@ test("everything else is served from static assets", async () => {
   const response = await worker.fetch(new Request("https://example.test/"), env);
   expect(await response.text()).toBe("asset");
 });
+
+test("the passkeys routes are owner-only", async () => {
+  const response = await worker.fetch(new Request("https://example.test/passkeys"), { ...env, APP_ENV: "production" });
+  expect(response.status).toBe(403);
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+});
