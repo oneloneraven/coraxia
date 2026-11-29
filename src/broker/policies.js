@@ -7,6 +7,7 @@ const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const OWNER_OR_NAME = /^[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH = /^\.github\/workflows\/[A-Za-z0-9_.-]+\.yml$/;
 const REF_PATTERN = /^refs\/[A-Za-z0-9_.*/-]+$/;
+const WORKFLOW_EVENTS = ["pull_request", "push", "workflow_dispatch"];
 const ENTRY_FIELDS = ["workflows", "permissions", "policies"];
 export const OWNER = "oneloneraven";
 export const MAX_ENCODED_BYTES = 5000;
@@ -14,7 +15,7 @@ const MAX_DECODED_BYTES = 64 * 1024;
 const SECRET_PREFIX = "BROKER_POLICY_";
 
 /**
- * @typedef {{ path: string, ref: string }} WorkflowRule
+ * @typedef {{ path: string, ref: string, events?: string[] }} WorkflowRule
  * @typedef {{ workflows: WorkflowRule[], permissions: string[], policies: Record<string, any>[] }} PolicyEntry
  * @typedef {Record<string, Record<string, PolicyEntry>>} Policies
  * @typedef {PolicyEntry & { repo: string }} FoundPolicy
@@ -108,7 +109,7 @@ function validateEntry(path, environment, entry) {
         return;
       }
       for (const field of Object.keys(rule)) {
-        if (field !== "path" && field !== "ref")
+        if (field !== "path" && field !== "ref" && field !== "events")
           problems.push(`${at}.${field.replace(/[^A-Za-z0-9_-]/g, "?")}: unknown field`);
       }
       if (typeof rule.path !== "string" || !WORKFLOW_PATH.test(rule.path)) {
@@ -118,6 +119,12 @@ function validateEntry(path, environment, entry) {
         problems.push(`${at}.ref: must be a ref or a ref pattern starting refs/`);
       } else if (allowedRefs && !allowedRefs.includes(rule.ref)) {
         problems.push(`${at}.ref: must be ${allowedRefs.join(" or ")} for ${environment}`);
+      }
+      if (Object.hasOwn(rule, "events")) {
+        const events = rule.events;
+        if (!Array.isArray(events) || events.length === 0 || !events.every(event => WORKFLOW_EVENTS.includes(event))) {
+          problems.push(`${at}.events: must be a non-empty array of ${WORKFLOW_EVENTS.join(", ")}`);
+        }
       }
     });
   }
@@ -278,8 +285,9 @@ export async function policyFor(env, repo, environment) {
 /**
  * @param {FoundPolicy} entry
  * @param {unknown} jobWorkflowRef `<owner>/<repo>/<path>@<ref>`
+ * @param {unknown} [eventName] the event that triggered the run, checked only against rules that name events
  */
-export function allowsWorkflow(entry, jobWorkflowRef) {
+export function allowsWorkflow(entry, jobWorkflowRef, eventName) {
   if (typeof jobWorkflowRef !== "string") return false;
   const at = jobWorkflowRef.lastIndexOf("@");
   if (at < 1) return false;
@@ -289,5 +297,10 @@ export function allowsWorkflow(entry, jobWorkflowRef) {
   if (!ref || !OWNER_OR_NAME.test(owner ?? "") || !OWNER_OR_NAME.test(name ?? "") || !WORKFLOW_PATH.test(path))
     return false;
   if (`${owner}/${name}`.toLowerCase() !== entry.repo.toLowerCase()) return false;
-  return entry.workflows.some(rule => rule.path === path && refMatches(rule.ref, ref));
+  return entry.workflows.some(
+    rule =>
+      rule.path === path &&
+      refMatches(rule.ref, ref) &&
+      (rule.events === undefined || (typeof eventName === "string" && rule.events.includes(eventName))),
+  );
 }

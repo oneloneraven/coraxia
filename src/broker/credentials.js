@@ -52,7 +52,7 @@ function pickEnvironment(claims, policy) {
   if (claims.environment) return claims.environment;
   const matches = UNATTENDED_ENVIRONMENTS.filter(name => {
     const entry = entryFor(policy, name);
-    return entry !== null && allowsWorkflow(entry, claims.job_workflow_ref);
+    return entry !== null && allowsWorkflow(entry, claims.job_workflow_ref, claims.event_name);
   });
   return matches.length === 1 ? matches[0] : null;
 }
@@ -139,7 +139,7 @@ export async function handleDeployCredentials(request, env, options = {}) {
 
   const entry = entryFor(policy, environment);
   if (!entry) return refused("no-policy", 403);
-  if (!allowsWorkflow(entry, claims.job_workflow_ref)) return refused("workflow", 403);
+  if (!allowsWorkflow(entry, claims.job_workflow_ref, claims.event_name)) return refused("workflow", 403);
 
   /** @type {string | null} */
   let approvalId = null;
