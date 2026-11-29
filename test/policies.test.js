@@ -331,6 +331,27 @@ describe("validation", () => {
     expect(await policyFor(await envFor(policies), APP, "beta")).not.toBeNull();
   });
 
+  test("events with an unknown value fails validation", () => {
+    const events = value => withEntry(entry => (entry.workflows[0].events = value));
+    expect(problems(events(["pull_request"]))).toBe("");
+    expect(problems(events(["push", "workflow_dispatch", "pull_request"]))).toBe("");
+    for (const bad of [["release"], [], "push", [1], ["push", "SECRET-EVENT"], null]) {
+      expect(problems(events(bad))).toContain("workflows[0].events: must be a non-empty array of");
+      expect(problems(events(bad))).not.toContain("SECRET-EVENT");
+    }
+  });
+
+  test("a workflow rule that names events allows only those events", async () => {
+    const withEvents = valid();
+    withEvents[APP].production.workflows[0].events = ["push"];
+    const entry = await policyFor(await envFor(withEvents), APP, "production");
+    const ref = "oneloneraven/example-app/.github/workflows/deploy.yml@refs/tags/v1.2.3";
+    expect(allowsWorkflow(entry, ref, "push")).toBe(true);
+    expect(allowsWorkflow(entry, ref, "pull_request")).toBe(false);
+    expect(allowsWorkflow(entry, ref, undefined)).toBe(false);
+    expect(allowsWorkflow(productionEntry, ref, "anything")).toBe(true);
+  });
+
   test("unknown fields in an entry are refused", () => {
     expect(problems(withEntry(entry => (entry.extra = true)))).toContain("production.extra: unknown field");
   });

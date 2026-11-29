@@ -586,6 +586,53 @@ describe("unattended mints", () => {
     expect(JSON.stringify(detail)).not.toContain("Bearer");
   });
 
+  describe("a policy entry that names events", () => {
+    const cleanupEnv = async () => {
+      const withCleanup = structuredClone(policies);
+      withCleanup[REPO].preview.workflows.push({
+        path: ".github/workflows/preview.yml",
+        ref: "refs/heads/main",
+        events: ["pull_request"],
+      });
+      return { ...baseEnv, BROKER_POLICY_EXAMPLE_APP: await encodePolicy(withCleanup[REPO]) };
+    };
+    const fromMain = overrides => ({
+      environment: undefined,
+      event_name: "pull_request",
+      ref: "refs/heads/main",
+      job_workflow_ref: `${REPO}/.github/workflows/preview.yml@refs/heads/main`,
+      ...overrides,
+    });
+
+    test("a merged PR's cleanup from main mints preview", async () => {
+      const stub = cloudflare();
+      const response = await call({ claims: fromMain(), env: await cleanupEnv(), stub });
+      expect(response.status).toBe(200);
+      expect(await rows("mints")).toMatchObject([{ approval_id: null, environment: "preview" }]);
+    });
+
+    test("a push from main of preview.yml is refused", async () => {
+      const stub = cloudflare();
+      const response = await call({ claims: fromMain({ event_name: "push" }), env: await cleanupEnv(), stub });
+      expect(response.status).toBe(403);
+      expect(stub.requests).toEqual([]);
+    });
+
+    test("a dispatch from main of preview.yml is refused", async () => {
+      const stub = cloudflare();
+      const claims = fromMain({ event_name: "workflow_dispatch" });
+      expect((await call({ claims, env: await cleanupEnv(), stub })).status).toBe(403);
+      expect(
+        (await call({ claims: { ...claims, environment: "preview" }, env: await cleanupEnv(), stub })).status,
+      ).toBe(403);
+      expect(stub.requests).toEqual([]);
+    });
+
+    test("without the entry, the same cleanup from main is still refused", async () => {
+      expect((await call({ claims: fromMain() })).status).toBe(403);
+    });
+  });
+
   test("an environment claim wins over the policy's workflows", async () => {
     const both = structuredClone(policies);
     both[REPO].plan.workflows.push({ path: ".github/workflows/preview-db.yml", ref: "refs/heads/main" });

@@ -106,7 +106,7 @@ export async function inspectRun(env, params, fetchImpl) {
         ? await refFor(env, token, params.repo, run.head_branch, fetchImpl)
         : null;
     if (!ref) return refuse(409, "ref", "Couldn't tell which ref the run is on.");
-    if (!allowsWorkflow(entry, `${params.repo}/${path}@${ref}`)) {
+    if (!allowsWorkflow(entry, `${params.repo}/${path}@${ref}`, run.event)) {
       return refuse(403, "workflow", "The run's workflow isn't one the policy allows from that ref.");
     }
     const url =
