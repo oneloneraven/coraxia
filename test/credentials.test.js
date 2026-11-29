@@ -578,6 +578,14 @@ describe("unattended mints", () => {
     expect(JSON.parse((await rows("audit"))[0].detail).reason).toBe("environment");
   });
 
+  test("a refused request's audit record says which ref and event it came from", async () => {
+    const closed = previewClaims({ job_workflow_ref: `${REPO}/.github/workflows/preview.yml@refs/heads/main` });
+    expect((await call({ claims: closed })).status).toBe(403);
+    const detail = JSON.parse((await rows("audit"))[0].detail);
+    expect(detail).toMatchObject({ reason: "environment", ref: "refs/heads/main", event: "pull_request" });
+    expect(JSON.stringify(detail)).not.toContain("Bearer");
+  });
+
   test("an environment claim wins over the policy's workflows", async () => {
     const both = structuredClone(policies);
     both[REPO].plan.workflows.push({ path: ".github/workflows/preview-db.yml", ref: "refs/heads/main" });
