@@ -1,66 +1,167 @@
-import { describe, expect, test } from "vitest";
-import { allowsWorkflow, loadPolicies, policyFor, refMatches, validatePolicies } from "../src/broker/policies.js";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  allowsWorkflow,
+  clearPolicyCache,
+  decodePolicy,
+  encodePolicy,
+  InvalidPolicy,
+  policyFor,
+  refMatches,
+  secretNameFor,
+  validatePolicies,
+} from "../src/broker/policies.js";
 import { run } from "../scripts/policies.mjs";
 import fixture from "./fixtures/policies.json?raw";
 
 const valid = () => JSON.parse(fixture);
 const withEntry = change => {
   const policies = valid();
-  change(policies["example-owner/example-app"].production);
+  change(policies["oneloneraven/example-app"].production);
   return policies;
 };
 const problems = value => validatePolicies(value).join("\n");
+const APP = "oneloneraven/example-app";
+const SECRET = "BROKER_POLICY_EXAMPLE_APP";
+const envFor = async (policies = valid()) => ({ [SECRET]: await encodePolicy(policies[APP]) });
 
-describe("loading", () => {
-  test("a valid file loads", () => {
-    const policies = loadPolicies({ BROKER_POLICIES: fixture });
-    expect(Object.keys(policies)).toEqual(["example-owner/example-app"]);
-    expect(policyFor(policies, "example-owner/example-app", "production").workflows).toHaveLength(1);
+beforeEach(() => clearPolicyCache());
+
+describe("encoding", () => {
+  test("a repository's entries round-trip through the secret's encoding", async () => {
+    const entries = valid()[APP];
+    expect(await decodePolicy(await encodePolicy(entries))).toEqual(entries);
   });
 
-  test("a malformed or empty secret is null", () => {
-    for (const value of [undefined, "", "   ", "{", "[]", "null", "{}", '"text"', "42"]) {
-      expect(loadPolicies({ BROKER_POLICIES: value })).toBeNull();
+  test("the encoding is base64 of gzip, far smaller than the JSON", async () => {
+    const encoded = await encodePolicy(valid()[APP]);
+    expect(encoded).toMatch(/^[A-Za-z0-9+/]+=*$/);
+    expect(atob(encoded).startsWith("\x1f\x8b")).toBe(true);
+  });
+
+  test("text that isn't base64 gzip JSON won't decode", async () => {
+    for (const bad of ["not base64!", btoa("plain text"), btoa(JSON.stringify({ a: 1 }))]) {
+      await expect(decodePolicy(bad)).rejects.toThrow();
+    }
+  });
+});
+
+describe("secret names", () => {
+  test("the name is the repository without its owner, upper-cased, with other characters as underscores", () => {
+    expect(secretNameFor("oneloneraven/climbing-logbook")).toBe("BROKER_POLICY_CLIMBING_LOGBOOK");
+    expect(secretNameFor("oneloneraven/deaftly-website")).toBe("BROKER_POLICY_DEAFTLY_WEBSITE");
+    expect(secretNameFor("OneLoneRaven/a.b")).toBe("BROKER_POLICY_A_B");
+  });
+
+  test("only the fixed owner has a secret", () => {
+    for (const repo of ["other/app", "oneloneraven", "oneloneraven/a/b", "oneloneraven/", undefined, 42]) {
+      expect(secretNameFor(repo)).toBeNull();
     }
   });
 
-  test("a file that fails validation is null", () => {
-    const broken = withEntry(entry => delete entry.workflows);
-    expect(loadPolicies({ BROKER_POLICIES: JSON.stringify(broken) })).toBeNull();
+  test("two repositories that map to one name are a validation error", () => {
+    const policies = valid();
+    policies["oneloneraven/example_app"] = structuredClone(policies[APP]);
+    expect(problems(policies)).toContain("stores its policy in BROKER_POLICY_EXAMPLE_APP");
+    const caseOnly = valid();
+    caseOnly["oneloneraven/Example-App"] = structuredClone(caseOnly[APP]);
+    expect(problems(caseOnly)).toContain("BROKER_POLICY_EXAMPLE_APP");
   });
 
-  test("the parsed result is reused for the same secret", () => {
-    expect(loadPolicies({ BROKER_POLICIES: fixture })).toBe(loadPolicies({ BROKER_POLICIES: fixture }));
+  test("a repository the broker can't store a policy for is a validation error", () => {
+    const policies = valid();
+    policies["other-owner/app"] = structuredClone(policies[APP]);
+    expect(problems(policies)).toContain("other-owner/app: not a repository the broker can store a policy for");
+  });
+});
+
+describe("loading", () => {
+  test("a repository's secret is found", async () => {
+    const entry = await policyFor(await envFor(), APP, "production");
+    expect(entry.workflows).toHaveLength(1);
+    expect(entry.repo).toBe(APP);
+  });
+
+  test("a missing or empty secret means the repository isn't covered", async () => {
+    for (const value of [undefined, "", "   "]) {
+      expect(await policyFor({ [SECRET]: value }, APP, "production")).toBeNull();
+    }
+    expect(await policyFor({}, APP, "production")).toBeNull();
+  });
+
+  test("a secret that won't decode is invalid, and logs no content", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const content = "SECRET-CONTENT-DO-NOT-LOG";
+    for (const value of [content, btoa(content), "{"]) {
+      clearPolicyCache();
+      await expect(policyFor({ [SECRET]: value }, APP, "production")).rejects.toBeInstanceOf(InvalidPolicy);
+    }
+    expect(JSON.stringify(log.mock.calls)).not.toContain(content);
+    log.mockRestore();
+  });
+
+  test("a secret that decodes but fails validation is invalid", async () => {
+    const broken = withEntry(entry => delete entry.workflows);
+    await expect(policyFor(await envFor(broken), APP, "production")).rejects.toBeInstanceOf(InvalidPolicy);
+  });
+
+  test("the decoded result is reused for the same secret, and replaced when the secret changes", async () => {
+    const env = await envFor();
+    const first = await policyFor(env, APP, "production");
+    expect((await policyFor({ ...env }, APP, "production")).workflows).toEqual(first.workflows);
+    const changed = valid();
+    changed[APP].production.workflows[0].path = ".github/workflows/other.yml";
+    expect((await policyFor(await envFor(changed), APP, "production")).workflows[0].path).toBe(
+      ".github/workflows/other.yml",
+    );
+  });
+
+  test("a repository's policy never reads another's secret", async () => {
+    const reads = [];
+    const env = new Proxy(
+      { [SECRET]: await encodePolicy(valid()[APP]), BROKER_POLICY_OTHER: "poison" },
+      {
+        get: (target, key) => {
+          reads.push(key);
+          return target[key];
+        },
+      },
+    );
+    await policyFor(env, APP, "production");
+    await policyFor(env, "oneloneraven/other", "production").catch(() => {});
+    await policyFor(env, "someone-else/example-app", "production");
+    expect(reads).toEqual([SECRET, "BROKER_POLICY_OTHER"]);
   });
 });
 
 describe("lookup", () => {
-  const policies = valid();
-
-  test("a repository is found case-insensitively", () => {
-    expect(policyFor(policies, "Example-Owner/EXAMPLE-app", "production")).not.toBeNull();
+  test("a repository is found case-insensitively", async () => {
+    expect(await policyFor(await envFor(), "OneLoneRaven/EXAMPLE-app", "production")).not.toBeNull();
   });
 
-  test("an unknown repository or environment is null", () => {
-    expect(policyFor(policies, "example-owner/other", "production")).toBeNull();
-    expect(policyFor(policies, "example-owner/example-app", "infra")).toBeNull();
-    expect(policyFor(policies, "example-owner/example-app", "__proto__")).toBeNull();
-    expect(policyFor(policies, "__proto__", "production")).toBeNull();
+  test("an unknown repository or environment is null", async () => {
+    const env = await envFor();
+    expect(await policyFor(env, "oneloneraven/other", "production")).toBeNull();
+    expect(await policyFor(env, APP, "infra")).toBeNull();
+    expect(await policyFor(env, APP, "__proto__")).toBeNull();
+    expect(await policyFor(env, "__proto__", "production")).toBeNull();
+    expect(await policyFor(env, "other-owner/example-app", "production")).toBeNull();
   });
 });
 
+const productionEntry = await policyFor(await envFor(), APP, "production");
+
 describe("workflows", () => {
-  const entry = policyFor(valid(), "example-owner/example-app", "production");
-  const ref = "example-owner/example-app/.github/workflows/deploy.yml@refs/tags/v1.2.3";
+  const entry = productionEntry;
+  const ref = "oneloneraven/example-app/.github/workflows/deploy.yml@refs/tags/v1.2.3";
 
   test("a matching workflow is allowed, whatever the repository's case", () => {
     expect(allowsWorkflow(entry, ref)).toBe(true);
-    expect(allowsWorkflow(entry, ref.replace("example-owner/example-app", "Example-Owner/Example-App"))).toBe(true);
+    expect(allowsWorkflow(entry, ref.replace("oneloneraven/example-app", "OneLoneRaven/Example-App"))).toBe(true);
   });
 
   test("a workflow from another repository is refused", () => {
     expect(allowsWorkflow(entry, ref.replace("example-app/", "other-app/"))).toBe(false);
-    expect(allowsWorkflow(entry, ref.replace("example-owner/", "other-owner/"))).toBe(false);
+    expect(allowsWorkflow(entry, ref.replace("oneloneraven/", "other-owner/"))).toBe(false);
   });
 
   test("another workflow file, or a lookalike path, is refused", () => {
@@ -76,7 +177,7 @@ describe("workflows", () => {
       "",
       "no-at-sign",
       "@refs/tags/v1",
-      "example-owner/example-app@refs/tags/v1",
+      "oneloneraven/example-app@refs/tags/v1",
       `${ref}@`,
       undefined,
       42,
@@ -86,7 +187,7 @@ describe("workflows", () => {
   });
 
   test("the ref is split on the last @", () => {
-    expect(allowsWorkflow(entry, "example-owner/example-app/.github/workflows/deploy.yml@x@refs/tags/v1")).toBe(false);
+    expect(allowsWorkflow(entry, "oneloneraven/example-app/.github/workflows/deploy.yml@x@refs/tags/v1")).toBe(false);
   });
 
   test("a tag pattern matches tags only", () => {
@@ -98,9 +199,9 @@ describe("workflows", () => {
     expect(allowsWorkflow(entry, ref.replace("refs/tags/v1.2.3", "xrefs/tags/v1"))).toBe(false);
   });
 
-  test("a preview entry matches only pull-request merge refs", () => {
-    const preview = policyFor(valid(), "example-owner/example-app", "preview");
-    const base = "example-owner/example-app/.github/workflows/preview.yml@";
+  test("a preview entry matches only pull-request merge refs", async () => {
+    const preview = await policyFor(await envFor(), APP, "preview");
+    const base = "oneloneraven/example-app/.github/workflows/preview.yml@";
     expect(allowsWorkflow(preview, `${base}refs/pull/12/merge`)).toBe(true);
     expect(allowsWorkflow(preview, `${base}refs/pull/12/head`)).toBe(false);
     expect(allowsWorkflow(preview, `${base}refs/pull//merge`)).toBe(false);
@@ -134,11 +235,11 @@ describe("validation", () => {
 
   test("keys must be owner/repo and environments a known one", () => {
     const policies = valid();
-    policies["not a repo"] = policies["example-owner/example-app"];
-    policies["example-owner/example-app"].staging = policies["example-owner/example-app"].production;
+    policies["not a repo"] = policies["oneloneraven/example-app"];
+    policies["oneloneraven/example-app"].staging = policies["oneloneraven/example-app"].production;
     const text = problems(policies);
     expect(text).toContain("repository #2: not owner/repo");
-    expect(text).toContain("example-owner/example-app.staging: unknown environment");
+    expect(text).toContain("oneloneraven/example-app.staging: unknown environment");
   });
 
   test("workflows need a path under .github/workflows and a ref", () => {
@@ -179,7 +280,7 @@ describe("validation", () => {
 
   test("a preview or plan entry takes pull-request merge refs or main, and nothing else", () => {
     const policies = valid();
-    const preview = policies["example-owner/example-app"].preview;
+    const preview = policies["oneloneraven/example-app"].preview;
     preview.workflows[0].ref = "refs/heads/main";
     expect(validatePolicies(policies)).toEqual([]);
     for (const ref of ["refs/heads/feature", "refs/heads/*", "refs/tags/v*", "refs/pull/*/head"]) {
@@ -190,7 +291,7 @@ describe("validation", () => {
 
   test("a beta entry may name main or release tags", () => {
     const policies = valid();
-    const app = policies["example-owner/example-app"];
+    const app = policies["oneloneraven/example-app"];
     app.beta = structuredClone(app.production);
     for (const ref of ["refs/heads/main", "refs/tags/v*"]) {
       app.beta.workflows = [{ path: ".github/workflows/deploy-beta.yml", ref }];
@@ -200,7 +301,7 @@ describe("validation", () => {
 
   test("a beta entry naming a branch other than main fails validation", () => {
     const policies = valid();
-    const app = policies["example-owner/example-app"];
+    const app = policies["oneloneraven/example-app"];
     app.beta = structuredClone(app.production);
     for (const ref of [
       "refs/pull/*/merge",
@@ -217,17 +318,17 @@ describe("validation", () => {
 
   test("preview and plan entries still take no tag", () => {
     const policies = valid();
-    policies["example-owner/example-app"].preview.workflows[0].ref = "refs/tags/v*";
+    policies["oneloneraven/example-app"].preview.workflows[0].ref = "refs/tags/v*";
     expect(problems(policies)).toContain("example-app.preview.workflows[0].ref: ");
   });
 
-  test("a beta policy is found by repository and environment", () => {
+  test("a beta policy is found by repository and environment", async () => {
     const policies = valid();
-    policies["example-owner/example-app"].beta = structuredClone(policies["example-owner/example-app"].production);
-    policies["example-owner/example-app"].beta.workflows = [
+    policies["oneloneraven/example-app"].beta = structuredClone(policies["oneloneraven/example-app"].production);
+    policies["oneloneraven/example-app"].beta.workflows = [
       { path: ".github/workflows/deploy-beta.yml", ref: "refs/heads/main" },
     ];
-    expect(policyFor(policies, "example-owner/example-app", "beta")).not.toBeNull();
+    expect(await policyFor(await envFor(policies), APP, "beta")).not.toBeNull();
   });
 
   test("unknown fields in an entry are refused", () => {
@@ -245,25 +346,57 @@ describe("validation", () => {
 });
 
 describe("the check script", () => {
-  const scriptRun = text => run(text, "policies.json");
+  const scriptRun = (text, options) => run(text, "policies.json", options);
 
-  test("a valid file prints valid and the command to store it", () => {
-    const { lines, exitCode } = scriptRun(fixture);
+  test("a valid file prints valid and one command per repository", async () => {
+    const { lines, exitCode } = await scriptRun(fixture);
     expect(exitCode).toBe(0);
-    expect(lines).toEqual(["valid", "pnpm exec wrangler secret put BROKER_POLICIES --env production < policies.json"]);
+    expect(lines).toEqual([
+      "valid",
+      "node scripts/policies.mjs policies.json --encode oneloneraven/example-app | pnpm exec wrangler secret put BROKER_POLICY_EXAMPLE_APP --env production",
+    ]);
   });
 
-  test("an invalid file prints its problems by path, never its contents, and fails", () => {
-    const broken = withEntry(entry => (entry.workflows[0].ref = "bad ref"));
-    const { lines, exitCode } = scriptRun(JSON.stringify(broken));
+  test("--encode prints only that repository's encoded value", async () => {
+    const { lines, exitCode } = await scriptRun(fixture, { encode: "OneLoneRaven/Example-App" });
+    expect(exitCode).toBe(0);
+    expect(lines).toHaveLength(1);
+    expect(await decodePolicy(lines[0])).toEqual(valid()[APP]);
+  });
+
+  test("--encode for a repository that isn't in the file fails", async () => {
+    const { lines, exitCode } = await scriptRun(fixture, { encode: "oneloneraven/other" });
     expect(exitCode).toBe(1);
-    expect(lines.join("\n")).toContain("example-owner/example-app.production.workflows[0].ref: ");
+    expect(lines).toEqual(["oneloneraven/other: not in the file"]);
+  });
+
+  test("an encoded value over 5,000 bytes fails, naming the repository", async () => {
+    const big = valid();
+    big[APP].production.policies = Array.from({ length: 400 }, (_, index) => ({
+      effect: "allow",
+      resources: {
+        [`com.cloudflare.api.account.${index.toString(16).padStart(32, "0")}${Math.random().toString(36).slice(2)}`]:
+          "*",
+      },
+      permission_groups: [{ id: Math.random().toString(36).repeat(3) }],
+    }));
+    const { lines, exitCode } = await scriptRun(JSON.stringify(big));
+    expect(exitCode).toBe(1);
+    expect(lines[0]).toMatch(/^oneloneraven\/example-app: the encoded policy is \d+ bytes, over 5000$/);
+    expect((await scriptRun(JSON.stringify(big), { encode: APP })).exitCode).toBe(1);
+  });
+
+  test("an invalid file prints its problems by path, never its contents, and fails", async () => {
+    const broken = withEntry(entry => (entry.workflows[0].ref = "bad ref"));
+    const { lines, exitCode } = await scriptRun(JSON.stringify(broken));
+    expect(exitCode).toBe(1);
+    expect(lines.join("\n")).toContain("oneloneraven/example-app.production.workflows[0].ref: ");
     expect(lines.join("\n")).not.toContain("wrangler");
     expect(lines.join("\n")).not.toContain("00000000");
   });
 
-  test("text that isn't JSON fails without echoing it", () => {
-    const { lines, exitCode } = scriptRun("{ secret");
+  test("text that isn't JSON fails without echoing it", async () => {
+    const { lines, exitCode } = await scriptRun("{ secret");
     expect(exitCode).toBe(1);
     expect(lines.join("\n")).not.toContain("secret");
   });

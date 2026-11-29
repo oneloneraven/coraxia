@@ -6,8 +6,9 @@ import {
   allowsWorkflow,
   APPROVED_ENVIRONMENTS,
   ENVIRONMENTS,
-  loadPolicies,
-  policyFor,
+  entryFor,
+  InvalidPolicy,
+  loadRepositoryPolicy,
   RELEASE_TAG_REF,
   refMatches,
 } from "./policies.js";
@@ -25,7 +26,6 @@ const MAIN_REF = "refs/heads/main";
  * @typedef {{
  *   DB: import("../lib/db.js").Database,
  *   BROKER_LIMITER?: import("../lib/rate-limit.js").RateLimiter,
- *   BROKER_POLICIES?: string,
  *   CLOUDFLARE_BROKER_TOKEN?: string,
  *   CLOUDFLARE_ACCOUNT_ID?: string,
  *   APP_ENV?: string,
@@ -45,13 +45,13 @@ const refOf = jobWorkflowRef => jobWorkflowRef.slice(jobWorkflowRef.lastIndexOf(
  * The environment a job asks for: its token's own, or else the one environment without an approval whose policy for this
  * repository allows its workflow. No match, or more than one, is null.
  * @param {import("./oidc.js").ActionsClaims} claims
- * @param {import("./policies.js").Policies} policies
+ * @param {Awaited<ReturnType<typeof loadRepositoryPolicy>>} policy
  * @returns {string | null}
  */
-function pickEnvironment(claims, policies) {
+function pickEnvironment(claims, policy) {
   if (claims.environment) return claims.environment;
   const matches = UNATTENDED_ENVIRONMENTS.filter(name => {
-    const entry = policyFor(policies, claims.repository, name);
+    const entry = entryFor(policy, name);
     return entry !== null && allowsWorkflow(entry, claims.job_workflow_ref);
   });
   return matches.length === 1 ? matches[0] : null;
@@ -82,11 +82,6 @@ export async function handleDeployCredentials(request, env, options = {}) {
   const fetchImpl = options.fetchImpl ?? fetch;
   if (await isLimited(env.BROKER_LIMITER, `broker:${clientIp(request)}`)) return refuse("rate-limited", 429);
 
-  const policies = loadPolicies(env);
-  if (!policies) {
-    log(env, "error", "broker.no-policies");
-    return refuse("the broker has no policies", 503);
-  }
   if (!env.CLOUDFLARE_BROKER_TOKEN || !env.CLOUDFLARE_ACCOUNT_ID) {
     log(env, "error", "broker.not-configured");
     return refuse("the broker is not configured", 503);
@@ -109,9 +104,19 @@ export async function handleDeployCredentials(request, env, options = {}) {
     return refuse("unauthorised", 401);
   }
 
+  /** @type {Awaited<ReturnType<typeof loadRepositoryPolicy>>} */
+  let policy;
+  try {
+    policy = await loadRepositoryPolicy(env, claims.repository);
+  } catch (error) {
+    if (!(error instanceof InvalidPolicy)) throw error;
+    log(env, "error", "broker.invalid-policy", { repo: claims.repository });
+    return refuse("the broker's policy for this repository is invalid", 503);
+  }
+
   const runId = COUNTER.test(claims.run_id) ? Number(claims.run_id) : null;
   const runAttempt = COUNTER.test(claims.run_attempt) ? Number(claims.run_attempt) : null;
-  const environment = pickEnvironment(claims, policies);
+  const environment = pickEnvironment(claims, policy);
   const detail = { repo: claims.repository, environment, runId, runAttempt };
   /** @param {string} reason @param {number} status @param {string} [message] */
   const refused = async (reason, status, message = "forbidden") => {
@@ -127,7 +132,7 @@ export async function handleDeployCredentials(request, env, options = {}) {
   if (!NEEDS_APPROVAL.includes(environment) && !unattendedEventAllowed(claims, environment))
     return refused("event", 403);
 
-  const entry = policyFor(policies, claims.repository, environment);
+  const entry = entryFor(policy, environment);
   if (!entry) return refused("no-policy", 403);
   if (!allowsWorkflow(entry, claims.job_workflow_ref)) return refused("workflow", 403);
 

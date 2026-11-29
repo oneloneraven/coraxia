@@ -8,6 +8,10 @@ const OWNER_OR_NAME = /^[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH = /^\.github\/workflows\/[A-Za-z0-9_.-]+\.yml$/;
 const REF_PATTERN = /^refs\/[A-Za-z0-9_.*/-]+$/;
 const ENTRY_FIELDS = ["workflows", "permissions", "policies"];
+export const OWNER = "oneloneraven";
+export const MAX_ENCODED_BYTES = 5000;
+const MAX_DECODED_BYTES = 64 * 1024;
+const SECRET_PREFIX = "BROKER_POLICY_";
 
 /**
  * @typedef {{ path: string, ref: string }} WorkflowRule
@@ -42,21 +46,40 @@ export function validatePolicies(value) {
   if (!isObject(value)) return ["policies: must be an object keyed by owner/repo"];
   const repositories = Object.entries(value);
   if (repositories.length === 0) return ["policies: has no repositories"];
+  /** @type {Map<string, string>} */
+  const secrets = new Map();
   repositories.forEach(([repo, environments], index) => {
     const name = REPOSITORY.test(repo) ? repo : `repository #${index + 1}`;
     if (!REPOSITORY.test(repo)) problems.push(`${name}: not owner/repo`);
-    if (!isObject(environments)) {
-      problems.push(`${name}: must be an object keyed by environment`);
-      return;
+    else {
+      const secret = secretNameFor(repo);
+      if (!secret) problems.push(`${name}: not a repository the broker can store a policy for`);
+      else if (secrets.has(secret))
+        problems.push(`${name}: stores its policy in ${secret}, as ${secrets.get(secret)} does`);
+      else secrets.set(secret, repo);
     }
-    for (const [environment, entry] of Object.entries(environments)) {
-      if (!ENVIRONMENTS.includes(environment)) {
-        problems.push(`${name}.${environment.replace(/[^A-Za-z0-9_-]/g, "?")}: unknown environment`);
-        continue;
-      }
-      problems.push(...validateEntry(`${name}.${environment}`, environment, entry));
-    }
+    problems.push(...validateRepository(name, environments));
   });
+  return problems;
+}
+
+/**
+ * Lists what is wrong with one repository's environments, by path. A problem never quotes a value.
+ * @param {string} name the repository, for the problems' paths
+ * @param {unknown} environments
+ * @returns {string[]}
+ */
+export function validateRepository(name, environments) {
+  if (!isObject(environments)) return [`${name}: must be an object keyed by environment`];
+  /** @type {string[]} */
+  const problems = [];
+  for (const [environment, entry] of Object.entries(environments)) {
+    if (!ENVIRONMENTS.includes(environment)) {
+      problems.push(`${name}.${environment.replace(/[^A-Za-z0-9_-]/g, "?")}: unknown environment`);
+      continue;
+    }
+    problems.push(...validateEntry(`${name}.${environment}`, environment, entry));
+  }
   return problems;
 }
 
@@ -131,41 +154,125 @@ function validateEntry(path, environment, entry) {
   return problems;
 }
 
-/** @type {{ raw: string, policies: Policies | null } | null} */
-let cached = null;
-
 /**
- * @param {{ BROKER_POLICIES?: string }} env
- * @returns {Policies | null} null when the secret is missing or invalid
+ * The secret that holds a repository's policy, `BROKER_POLICY_<NAME>`: the repository's name without its owner, upper-cased,
+ * with every character that isn't a letter or digit replaced by `_`. The owner is always {@link OWNER}.
+ * @param {string} repo owner/name
+ * @returns {string | null} null for a repository the broker doesn't store policies for
  */
-export function loadPolicies(env) {
-  const raw = env.BROKER_POLICIES;
-  if (typeof raw !== "string" || raw.trim() === "") return null;
-  if (cached?.raw === raw) return cached.policies;
-  /** @type {Policies | null} */
-  let policies = null;
-  try {
-    const parsed = JSON.parse(raw);
-    if (validatePolicies(parsed).length === 0) policies = parsed;
-  } catch {}
-  cached = { raw, policies };
-  return policies;
+export function secretNameFor(repo) {
+  if (typeof repo !== "string") return null;
+  const [owner, name, ...rest] = repo.split("/");
+  if (rest.length > 0 || !name || !OWNER_OR_NAME.test(name) || owner?.toLowerCase() !== OWNER) return null;
+  return `${SECRET_PREFIX}${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+}
+
+/** @param {Uint8Array<ArrayBuffer>} bytes @param {CompressionStream | DecompressionStream} stream @param {number} [limit] */
+async function pipe(bytes, stream, limit = Number.POSITIVE_INFINITY) {
+  const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
+  /** @type {Uint8Array[]} */
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel();
+      throw new Error("too large");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
 }
 
 /**
- * @param {Policies} policies
+ * A repository's environments as the secret holds them: minified JSON, gzip-compressed, then base64.
+ * @param {Record<string, PolicyEntry>} environments
+ * @returns {Promise<string>}
+ */
+export async function encodePolicy(environments) {
+  const gzip = await pipe(new TextEncoder().encode(JSON.stringify(environments)), new CompressionStream("gzip"));
+  let binary = "";
+  for (const byte of gzip) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/**
+ * @param {string} encoded
+ * @returns {Promise<Record<string, PolicyEntry>>}
+ */
+export async function decodePolicy(encoded) {
+  const binary = atob(encoded.trim());
+  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(
+    await pipe(bytes, new DecompressionStream("gzip"), MAX_DECODED_BYTES),
+  );
+  return JSON.parse(text);
+}
+
+export class InvalidPolicy extends Error {}
+
+/** @type {Map<string, { raw: string, environments: Record<string, PolicyEntry> | null }>} */
+const cache = new Map();
+
+/** For tests: the cache lives as long as the isolate. */
+export function clearPolicyCache() {
+  cache.clear();
+}
+
+/**
+ * Reads only this repository's secret. A missing secret, or a repository the broker has no secret name for, isn't covered
+ * (null). A secret that won't decode or validate throws {@link InvalidPolicy}, with nothing about its content.
+ * @param {object} env
  * @param {string} repo owner/name, compared case-insensitively
+ * @returns {Promise<{ repo: string, environments: Record<string, PolicyEntry> } | null>}
+ */
+export async function loadRepositoryPolicy(env, repo) {
+  const secret = secretNameFor(repo);
+  if (!secret) return null;
+  const raw = /** @type {Record<string, unknown>} */ (env)[secret];
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  let cached = cache.get(secret);
+  if (cached?.raw !== raw) {
+    /** @type {Record<string, PolicyEntry> | null} */
+    let environments = null;
+    try {
+      const decoded = await decodePolicy(raw);
+      if (validateRepository(repo, decoded).length === 0) environments = decoded;
+    } catch {}
+    cached = { raw, environments };
+    cache.set(secret, cached);
+  }
+  if (!cached.environments) throw new InvalidPolicy("the broker's policy for this repository is invalid");
+  return { repo, environments: cached.environments };
+}
+
+/**
+ * @param {{ repo: string, environments: Record<string, PolicyEntry> } | null} loaded
  * @param {string} environment
  * @returns {FoundPolicy | null}
  */
-export function policyFor(policies, repo, environment) {
-  if (typeof repo !== "string" || !ENVIRONMENTS.includes(environment)) return null;
-  for (const [key, environments] of Object.entries(policies)) {
-    if (key.toLowerCase() !== repo.toLowerCase()) continue;
-    const entry = Object.hasOwn(environments, environment) ? environments[environment] : null;
-    return entry ? { ...entry, repo: key } : null;
-  }
-  return null;
+export function entryFor(loaded, environment) {
+  if (!loaded || !ENVIRONMENTS.includes(environment) || !Object.hasOwn(loaded.environments, environment)) return null;
+  return { ...loaded.environments[environment], repo: loaded.repo };
+}
+
+/**
+ * @param {object} env
+ * @param {string} repo owner/name, compared case-insensitively
+ * @param {string} environment
+ * @returns {Promise<FoundPolicy | null>}
+ * @throws {InvalidPolicy}
+ */
+export async function policyFor(env, repo, environment) {
+  return entryFor(await loadRepositoryPolicy(env, repo), environment);
 }
 
 /**
