@@ -120,7 +120,12 @@ export async function handleDeployCredentials(request, env, options = {}) {
   const detail = { repo: claims.repository, environment, runId, runAttempt };
   /** @param {string} reason @param {number} status @param {string} [message] */
   const refused = async (reason, status, message = "forbidden") => {
-    await audit(env.DB, "credential.refused", { ...detail, reason });
+    await audit(env.DB, "credential.refused", {
+      ...detail,
+      reason,
+      ref: refOf(String(claims.job_workflow_ref ?? "")),
+      event: claims.event_name,
+    });
     log(env, "warn", "broker.refused", { ...detail, reason });
     return refuse(message, status);
   };
