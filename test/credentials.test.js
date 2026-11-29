@@ -2,12 +2,13 @@ import { env as testEnv } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { clearJwksCache } from "../src/broker/oidc.js";
 import { handleDeployCredentials } from "../src/broker/credentials.js";
+import { encodePolicy } from "../src/broker/policies.js";
 import fixture from "./fixtures/policies.json?raw";
 
 const REPO = "oneloneraven/example-app";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const TOKEN = "cf-secret-token-value-4f9a1c";
-const policies = JSON.parse(fixture.replaceAll("example-owner/example-app", REPO));
+const policies = JSON.parse(fixture.replaceAll("oneloneraven/example-app", REPO));
 policies[REPO].production.workflows.push({ path: ".github/workflows/promote.yml", ref: "refs/heads/main" });
 policies[REPO].infra = structuredClone(policies[REPO].production);
 policies[REPO].plan = structuredClone(policies[REPO].preview);
@@ -92,7 +93,7 @@ const baseEnv = {
   DB: testEnv.DB,
   APP_ENV: "production",
   BROKER_LIMITER: { limit: async () => ({ success: true }) },
-  BROKER_POLICIES: JSON.stringify(policies),
+  BROKER_POLICY_EXAMPLE_APP: await encodePolicy(policies[REPO]),
   CLOUDFLARE_BROKER_TOKEN: "broker-parent-secret",
   CLOUDFLARE_ACCOUNT_ID: "00000000000000000000000000000000",
 };
@@ -324,22 +325,54 @@ describe("refusals", () => {
     expect((await call({ claims: { environment: "preview", event_name: "push" } })).status).toBe(403);
   });
 
-  test("missing policies or configuration are 503", async () => {
+  test("missing configuration is 503", async () => {
     await approve();
-    for (const override of [
-      { BROKER_POLICIES: undefined },
-      { BROKER_POLICIES: "{" },
-      { CLOUDFLARE_BROKER_TOKEN: undefined },
-      { CLOUDFLARE_ACCOUNT_ID: "" },
-    ]) {
+    for (const override of [{ CLOUDFLARE_BROKER_TOKEN: undefined }, { CLOUDFLARE_ACCOUNT_ID: "" }]) {
       const stub = cloudflare();
       const response = await call({ env: { ...baseEnv, ...override }, stub });
       expect(response.status).toBe(503);
       expect(stub.requests).toEqual([]);
     }
-    const missing = await call({ env: { ...baseEnv, BROKER_POLICIES: undefined } });
-    expect((await missing.json()).error).toBe("the broker has no policies");
     expect((await rows("approvals"))[0].spent_at).toBeNull();
+  });
+
+  test("a repository with no policy secret isn't covered: 403, and nothing is minted", async () => {
+    await approve();
+    const stub = cloudflare();
+    const response = await call({ env: { ...baseEnv, BROKER_POLICY_EXAMPLE_APP: undefined }, stub });
+    expect(response.status).toBe(403);
+    expect(stub.requests).toEqual([]);
+    expect((await rows("approvals"))[0].spent_at).toBeNull();
+  });
+
+  test("a policy secret that is corrupt is 503, mints nothing and logs no content", async () => {
+    await approve();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const BROKER_POLICY_EXAMPLE_APP of ["{", "SECRET-CONTENT", btoa("SECRET-CONTENT")]) {
+      const stub = cloudflare();
+      const response = await call({ env: { ...baseEnv, BROKER_POLICY_EXAMPLE_APP }, stub });
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toBe("the broker's policy for this repository is invalid");
+      expect(stub.requests).toEqual([]);
+    }
+    expect(JSON.stringify(log.mock.calls)).not.toContain("SECRET-CONTENT");
+    expect((await rows("approvals"))[0].spent_at).toBeNull();
+  });
+
+  test("another repository's secret is never read", async () => {
+    await approve();
+    const reads = [];
+    const env = new Proxy(
+      { ...baseEnv, BROKER_POLICY_OTHER_APP: "poison" },
+      {
+        get: (target, key) => {
+          if (typeof key === "string" && key.startsWith("BROKER_POLICY_")) reads.push(key);
+          return target[key];
+        },
+      },
+    );
+    expect((await call({ env })).status).toBe(200);
+    expect(reads).toEqual(["BROKER_POLICY_EXAMPLE_APP"]);
   });
 
   test("a caller over the limit is 429, and a missing limiter limits everyone", async () => {
@@ -353,7 +386,7 @@ describe("refusals", () => {
   test("the limit is checked before anything else", async () => {
     const response = await call({
       token: "garbage",
-      env: { ...baseEnv, BROKER_LIMITER: undefined, BROKER_POLICIES: undefined },
+      env: { ...baseEnv, BROKER_LIMITER: undefined, BROKER_POLICY_EXAMPLE_APP: undefined },
     });
     expect(response.status).toBe(429);
   });
@@ -539,7 +572,7 @@ describe("unattended mints", () => {
     const both = structuredClone(policies);
     both[REPO].plan.workflows.push({ path: ".github/workflows/preview-db.yml", ref: "refs/heads/main" });
     const stub = cloudflare();
-    const env = { ...baseEnv, BROKER_POLICIES: JSON.stringify(both) };
+    const env = { ...baseEnv, BROKER_POLICY_EXAMPLE_APP: await encodePolicy(both[REPO]) };
     expect((await call({ claims: pushToMain("preview-db.yml"), env, stub })).status).toBe(403);
     expect(stub.requests).toEqual([]);
     expect(JSON.parse((await rows("audit"))[0].detail).reason).toBe("environment");
@@ -548,7 +581,7 @@ describe("unattended mints", () => {
   test("an environment claim wins over the policy's workflows", async () => {
     const both = structuredClone(policies);
     both[REPO].plan.workflows.push({ path: ".github/workflows/preview-db.yml", ref: "refs/heads/main" });
-    const env = { ...baseEnv, BROKER_POLICIES: JSON.stringify(both) };
+    const env = { ...baseEnv, BROKER_POLICY_EXAMPLE_APP: await encodePolicy(both[REPO]) };
     const response = await call({ claims: pushToMain("preview-db.yml", { environment: "preview" }), env });
     expect(response.status).toBe(200);
     expect((await rows("mints"))[0].environment).toBe("preview");

@@ -4,7 +4,7 @@ import { $, browser, expect } from "@wdio/globals";
 
 const WCAG_22_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
-const BASE = "/approve?repo=example-owner/example-app&environment=production&run_attempt=1";
+const BASE = "/approve?repo=oneloneraven/example-app&environment=production&run_attempt=1";
 
 const STATES = [
   ["a waiting run is shown", `${BASE}&run_id=1`, true],
@@ -43,7 +43,7 @@ for (const colorScheme of ["light", "dark"]) {
         await expect($("main")).toBeDisplayed();
         if (shown) {
           await expect($("button=Approve")).toBeDisplayed();
-          await expect($("dd=example-owner/example-app")).toBeDisplayed();
+          await expect($("dd=oneloneraven/example-app")).toBeDisplayed();
         } else {
           await expect($("button=Approve")).not.toExist();
           await expect($("[role=alert]")).toBeDisplayed();

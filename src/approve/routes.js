@@ -16,7 +16,6 @@ const APPROVAL_LIFETIME_MS = 30 * 60 * 1000;
  *   ACCESS_TEAM_DOMAIN?: string,
  *   ACCESS_APPROVE_AUD?: string,
  *   OWNER_EMAIL?: string,
- *   BROKER_POLICIES?: string,
  *   ENGAGE_RELEASES_URL?: string,
  *   GITHUB_APP_ID?: string,
  *   GITHUB_APP_PRIVATE_KEY?: string,

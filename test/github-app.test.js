@@ -29,9 +29,9 @@ const stub = expiresAt => {
 
 test("the installation is resolved for the repository's owner", async () => {
   const { calls, fetchImpl } = stub(new Date(Date.now() + 3_600_000).toISOString());
-  await installationToken(ENV, "example-owner", fetchImpl);
+  await installationToken(ENV, "oneloneraven", fetchImpl);
   expect(calls).toEqual([
-    "GET https://api.github.com/orgs/example-owner/installation",
+    "GET https://api.github.com/orgs/oneloneraven/installation",
     "POST https://api.github.com/app/installations/42/access_tokens",
   ]);
 });
@@ -40,22 +40,22 @@ test("the token is cached per owner until five minutes before it expires", async
   vi.useFakeTimers({ toFake: ["Date"] });
   const start = Date.now();
   const { calls, fetchImpl } = stub(new Date(start + 60 * 60 * 1000).toISOString());
-  const first = await installationToken(ENV, "example-owner", fetchImpl);
+  const first = await installationToken(ENV, "oneloneraven", fetchImpl);
   vi.setSystemTime(start + 54 * 60 * 1000);
-  expect(await installationToken(ENV, "example-owner", fetchImpl)).toBe(first);
+  expect(await installationToken(ENV, "oneloneraven", fetchImpl)).toBe(first);
   expect(calls).toHaveLength(2);
   await installationToken(ENV, "other-owner", fetchImpl);
   expect(calls).toHaveLength(4);
   vi.setSystemTime(start + 55 * 60 * 1000 + 1);
-  expect(await installationToken(ENV, "example-owner", fetchImpl)).not.toBe(first);
+  expect(await installationToken(ENV, "oneloneraven", fetchImpl)).not.toBe(first);
 });
 
 test("an unconfigured App or an odd owner throws GithubUnavailable without calling GitHub", async () => {
   const fetchImpl = vi.fn();
   for (const [env, owner] of [
-    [{}, "example-owner"],
-    [{ ...ENV, GITHUB_APP_ID: "" }, "example-owner"],
-    [{ ...ENV, GITHUB_APP_PRIVATE_KEY: "" }, "example-owner"],
+    [{}, "oneloneraven"],
+    [{ ...ENV, GITHUB_APP_ID: "" }, "oneloneraven"],
+    [{ ...ENV, GITHUB_APP_PRIVATE_KEY: "" }, "oneloneraven"],
     [ENV, ""],
     [ENV, "../evil"],
   ]) {
@@ -66,12 +66,12 @@ test("an unconfigured App or an odd owner throws GithubUnavailable without calli
 
 test("a refusal by GitHub throws GithubUnavailable", async () => {
   await expect(
-    installationToken(ENV, "example-owner", async () => new Response("no", { status: 404 })),
+    installationToken(ENV, "oneloneraven", async () => new Response("no", { status: 404 })),
   ).rejects.toBeInstanceOf(GithubUnavailable);
 });
 
 test("the API base can be pointed elsewhere for end-to-end tests", async () => {
   const { calls, fetchImpl } = stub(new Date(Date.now() + 3_600_000).toISOString());
-  await installationToken({ ...ENV, GITHUB_API_URL: "http://localhost:9" }, "example-owner", fetchImpl);
-  expect(calls[0]).toBe("GET http://localhost:9/orgs/example-owner/installation");
+  await installationToken({ ...ENV, GITHUB_API_URL: "http://localhost:9" }, "oneloneraven", fetchImpl);
+  expect(calls[0]).toBe("GET http://localhost:9/orgs/oneloneraven/installation");
 });

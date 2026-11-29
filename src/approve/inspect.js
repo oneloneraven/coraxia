@@ -1,5 +1,5 @@
 import { githubGet, GithubUnavailable, installationToken } from "../github/app.js";
-import { allowsWorkflow, loadPolicies, policyFor } from "../broker/policies.js";
+import { allowsWorkflow, InvalidPolicy, policyFor } from "../broker/policies.js";
 
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const RELEASE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -75,9 +75,18 @@ async function refFor(env, token, repo, name, fetchImpl) {
 export async function inspectRun(env, params, fetchImpl) {
   /** @param {number} status @param {string} reason @param {string} message */
   const refuse = (status, reason, message) => ({ ok: /** @type {const} */ (false), status, reason, message });
-  const policies = loadPolicies(env);
-  if (!policies) return refuse(503, "no-policies", "The broker has no policies, so nothing can be approved.");
-  const entry = policyFor(policies, params.repo, params.environment);
+  /** @type {Awaited<ReturnType<typeof policyFor>>} */
+  let entry;
+  try {
+    entry = await policyFor(env, params.repo, params.environment);
+  } catch (error) {
+    if (!(error instanceof InvalidPolicy)) throw error;
+    return refuse(
+      503,
+      "invalid-policy",
+      "The broker's policy for this repository is invalid, so nothing can be approved.",
+    );
+  }
   if (!entry) return refuse(403, "not-covered", "The policy doesn't cover that repository and environment.");
   try {
     const token = await installationToken(env, params.repo.split("/")[0], fetchImpl);

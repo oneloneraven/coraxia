@@ -1,6 +1,7 @@
 import { env as testEnv } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { routeApprove } from "../src/approve/routes.js";
+import { encodePolicy } from "../src/broker/policies.js";
 import { clearInstallationToken } from "../src/github/app.js";
 import fixture from "./fixtures/policies.json?raw";
 import { appPrivateKey, AUD, createSigner, REPO, runFixture, SHA, stubFetch, TEAM } from "./support.js";
@@ -17,7 +18,7 @@ const baseEnv = {
   ADMIN_ACCESS_CHECK: "off",
   GITHUB_APP_ID: "123",
   GITHUB_APP_PRIVATE_KEY: privateKey,
-  BROKER_POLICIES: JSON.stringify(policies),
+  BROKER_POLICY_EXAMPLE_APP: await encodePolicy(policies[REPO]),
   ENGAGE_RELEASES_URL: RELEASES,
 };
 const productionEnv = {
@@ -126,10 +127,10 @@ describe("showing a run", () => {
   test("a run in another repository, not waiting, or on an uncovered environment shows why and stores no approval", async () => {
     const cases = [
       [query({ run_id: "2" }), stubFetch().fetchImpl, "isn't in that repository"],
-      [query({ repo: "example-owner/other" }), stubFetch().fetchImpl, "doesn't cover"],
+      [query({ repo: "oneloneraven/other" }), stubFetch().fetchImpl, "doesn't cover"],
       [
         query(),
-        stubFetch({ run: runFixture({ repository: { full_name: "example-owner/other" } }) }).fetchImpl,
+        stubFetch({ run: runFixture({ repository: { full_name: "oneloneraven/other" } }) }).fetchImpl,
         "isn't in that repository",
       ],
       [query(), stubFetch({ run: runFixture({ status: "completed" }) }).fetchImpl, "isn't waiting"],
@@ -159,11 +160,19 @@ describe("showing a run", () => {
     expect(await response.text()).toContain("which ref");
   });
 
-  test("without policies the page says the broker has none", async () => {
-    for (const BROKER_POLICIES of [undefined, "{", "{}"]) {
-      const response = await get(query(), { env: { ...baseEnv, BROKER_POLICIES } });
+  test("a repository with no policy secret isn't covered", async () => {
+    const response = await get(query(), { env: { ...baseEnv, BROKER_POLICY_EXAMPLE_APP: undefined } });
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain("doesn't cover");
+  });
+
+  test("a corrupt policy secret says the policy is invalid", async () => {
+    for (const BROKER_POLICY_EXAMPLE_APP of ["{", "SECRET-CONTENT", btoa("{}")]) {
+      const response = await get(query(), { env: { ...baseEnv, BROKER_POLICY_EXAMPLE_APP } });
       expect(response.status).toBe(503);
-      expect(await response.text()).toContain("no policies");
+      const html = await response.text();
+      expect(html).toContain("policy for this repository is invalid");
+      expect(html).not.toContain("SECRET-CONTENT");
     }
   });
 

@@ -3,7 +3,7 @@ import { clearAccessKeyCache } from "../src/lib/access.js";
 export const TEAM = "example.cloudflareaccess.com";
 export const AUD = "approve-audience";
 export const SHA = "0123456789abcdef0123456789abcdef01234567";
-export const REPO = "example-owner/example-app";
+export const REPO = "oneloneraven/example-app";
 
 const b64url = value =>
   btoa(String.fromCharCode(...(typeof value === "string" ? new TextEncoder().encode(value) : value)))
@@ -81,14 +81,14 @@ export function stubFetch({ run = runFixture(), tags = ["v1.2.3"], branches = []
     calls.push(`${init?.method ?? "GET"} ${url.host}${url.pathname}`);
     if (url.pathname === "/cdn-cgi/access/certs") return Response.json({ keys: jwk ? [jwk] : [] });
     if (githubStatus) return new Response("no", { status: githubStatus });
-    if (url.pathname === "/orgs/example-owner/installation") return Response.json({ id: 42 });
+    if (url.pathname === "/orgs/oneloneraven/installation") return Response.json({ id: 42 });
     if (url.pathname === "/app/installations/42/access_tokens") {
       return Response.json({ token: "installation-token", expires_at: new Date(Date.now() + 3_600_000).toISOString() });
     }
-    const runMatch = url.pathname.match(/^\/repos\/example-owner\/example-app\/actions\/runs\/(\d+)$/);
+    const runMatch = url.pathname.match(/^\/repos\/oneloneraven\/example-app\/actions\/runs\/(\d+)$/);
     if (runMatch)
       return run && Number(runMatch[1]) === run.id ? Response.json(run) : new Response("no", { status: 404 });
-    const refMatch = url.pathname.match(/^\/repos\/example-owner\/example-app\/git\/ref\/(tags|heads)\/(.+)$/);
+    const refMatch = url.pathname.match(/^\/repos\/oneloneraven\/example-app\/git\/ref\/(tags|heads)\/(.+)$/);
     if (refMatch) {
       const known = refMatch[1] === "tags" ? tags : branches;
       return known.includes(decodeURIComponent(refMatch[2]))

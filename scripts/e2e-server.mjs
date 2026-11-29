@@ -3,9 +3,10 @@ import { spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { encodePolicy, secretNameFor } from "../src/broker/policies.js";
 
 const GITHUB_PORT = 4174;
-const REPO = "example-owner/example-app";
+const REPO = "oneloneraven/example-app";
 
 const run = (id, overrides = {}) => ({
   id,
@@ -45,13 +46,13 @@ const json = (response, status, body) => {
 
 const github = createServer((request, response) => {
   const { pathname } = new URL(request.url, "http://localhost");
-  if (pathname === "/orgs/example-owner/installation") return json(response, 200, { id: 42 });
+  if (pathname === "/orgs/oneloneraven/installation") return json(response, 200, { id: 42 });
   if (pathname === "/app/installations/42/access_tokens") {
     return json(response, 201, { token: "stub", expires_at: new Date(Date.now() + 3_600_000).toISOString() });
   }
-  const runMatch = pathname.match(/^\/repos\/example-owner\/example-app\/actions\/runs\/(\d+)$/);
+  const runMatch = pathname.match(/^\/repos\/oneloneraven\/example-app\/actions\/runs\/(\d+)$/);
   if (runMatch) return runs[runMatch[1]] ? json(response, 200, runs[runMatch[1]]) : json(response, 404, {});
-  const refMatch = pathname.match(/^\/repos\/example-owner\/example-app\/git\/ref\/(tags|heads)\/(.+)$/);
+  const refMatch = pathname.match(/^\/repos\/oneloneraven\/example-app\/git\/ref\/(tags|heads)\/(.+)$/);
   if (refMatch) {
     const found =
       (refMatch[1] === "tags" && refMatch[2] === "v1.2.3") || (refMatch[1] === "heads" && refMatch[2] === "main");
@@ -63,7 +64,10 @@ await new Promise(resolve => github.listen(GITHUB_PORT, resolve));
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = privateKey.export({ type: "pkcs8", format: "pem" });
-const policies = JSON.stringify(JSON.parse(readFileSync("test/fixtures/policies.json", "utf8")));
+const fixture = JSON.parse(readFileSync("test/fixtures/policies.json", "utf8"));
+const policyVars = await Promise.all(
+  Object.entries(fixture).map(async ([repo, environments]) => [secretNameFor(repo), await encodePolicy(environments)]),
+);
 
 const wrangler = spawn(
   "pnpm",
@@ -77,8 +81,7 @@ const wrangler = spawn(
     "4173",
     "--var",
     `GITHUB_APP_PRIVATE_KEY:${pem}`,
-    "--var",
-    `BROKER_POLICIES:${policies}`,
+    ...policyVars.flatMap(([name, value]) => ["--var", `${name}:${value}`]),
   ],
   { stdio: "inherit" },
 );
