@@ -2,6 +2,7 @@ import { audit } from "../lib/audit.js";
 import { log } from "../lib/log.js";
 import { clientIp, isLimited } from "../lib/rate-limit.js";
 import { verifyActionsToken } from "./oidc.js";
+import { deleteToken } from "./revoke.js";
 import {
   allowsWorkflow,
   APPROVED_ENVIRONMENTS,
@@ -199,20 +200,10 @@ export async function handleDeployCredentials(request, env, options = {}) {
       .bind(approvalId, claims.repository, environment, runId, runAttempt, minted.id, expiresAt)
       .run();
   } catch {
-    let revoked = false;
-    try {
-      const response = await fetchImpl(
-        `${CLOUDFLARE_API}/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/tokens/${encodeURIComponent(minted.id)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${env.CLOUDFLARE_BROKER_TOKEN}` },
-        },
-      );
-      revoked = response.ok;
-    } catch {}
+    const revoked = await deleteToken(env, minted.id, fetchImpl);
     return failMint(revoked ? "record-failed-revoked" : "record-failed-not-revoked", minted.id);
   }
 
   await audit(env.DB, "credential.minted", { ...detail, tokenId: minted.id, approvalId });
-  return reply({ token: minted.value, expiresAt }, 200);
+  return reply({ token: minted.value, tokenId: minted.id, expiresAt }, 200);
 }

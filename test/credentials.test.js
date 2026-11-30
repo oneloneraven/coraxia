@@ -2,6 +2,7 @@ import { env as testEnv } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { clearJwksCache } from "../src/broker/oidc.js";
 import { handleDeployCredentials } from "../src/broker/credentials.js";
+import { handleRevokeCredential, sweepExpiredMints } from "../src/broker/revoke.js";
 import { encodePolicy } from "../src/broker/policies.js";
 import fixture from "./fixtures/policies.json?raw";
 
@@ -159,6 +160,7 @@ describe("an approved run", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const body = await response.json();
     expect(body.token).toBe(TOKEN);
+    expect(body.tokenId).toBe("token-id-1");
     const lifetime = Date.parse(body.expiresAt) - before;
     expect(lifetime).toBeGreaterThan(30 * 60_000 - 5000);
     expect(lifetime).toBeLessThanOrEqual(30 * 60_000 + 5000);
@@ -787,5 +789,128 @@ describe("secrets", () => {
     const audit = JSON.stringify(await rows("audit"));
     expect(audit).not.toContain("@");
     expect(audit).not.toContain(TOKEN);
+  });
+});
+
+const revoke = async ({ tokenId = "token-id-1", claims, env = baseEnv, stub = cloudflare(), token } = {}) => {
+  const bearer = token ?? (await sign(claims));
+  const request = new Request(`https://coraxia.example.test/v1/deploy-credentials/${tokenId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${bearer}`, "CF-Connecting-IP": "203.0.113.9" },
+  });
+  return handleRevokeCredential(request, env, tokenId, {
+    fetchJwks: async () => ({ keys: [jwk] }),
+    fetchImpl: stub.fetchImpl,
+  });
+};
+
+const deletes = stub => stub.requests.filter(request => request.method === "DELETE");
+
+describe("a job revoking its own token", () => {
+  test("the run that was issued a token can revoke it", async () => {
+    await approve();
+    await call();
+    const stub = cloudflare();
+    const response = await revoke({ stub });
+    expect(response.status).toBe(204);
+    expect(deletes(stub).map(request => request.url)).toEqual([
+      `https://api.cloudflare.com/client/v4/accounts/${baseEnv.CLOUDFLARE_ACCOUNT_ID}/tokens/token-id-1`,
+    ]);
+    const [mint] = await rows("mints");
+    expect(mint.revoked_at).not.toBeNull();
+    const revoked = (await rows("audit")).find(row => row.action === "credential.revoked");
+    expect(JSON.parse(revoked.detail)).toMatchObject({ tokenId: "token-id-1", by: "job", repo: REPO });
+  });
+
+  test("a token Cloudflare no longer has counts as revoked", async () => {
+    await approve();
+    await call();
+    expect((await revoke({ stub: cloudflare({ revokeStatus: 404 }) })).status).toBe(204);
+    expect((await rows("mints"))[0].revoked_at).not.toBeNull();
+  });
+
+  test("another run or attempt can't revoke the token", async () => {
+    await approve();
+    await call();
+    const stub = cloudflare();
+    expect((await revoke({ stub, claims: { run_id: "999" } })).status).toBe(404);
+    expect((await revoke({ stub, claims: { run_attempt: "2" } })).status).toBe(404);
+    expect((await revoke({ stub, claims: { repository: "oneloneraven/other" } })).status).toBe(404);
+    expect(deletes(stub)).toEqual([]);
+    expect((await rows("mints"))[0].revoked_at).toBeNull();
+  });
+
+  test("a revoked token isn't deleted twice", async () => {
+    await approve();
+    await call();
+    await revoke();
+    const stub = cloudflare();
+    expect((await revoke({ stub })).status).toBe(404);
+    expect(deletes(stub)).toEqual([]);
+  });
+
+  test("a failed deletion leaves the mint for the sweep", async () => {
+    await approve();
+    await call();
+    expect((await revoke({ stub: cloudflare({ revokeStatus: 500 }) })).status).toBe(502);
+    expect((await rows("mints"))[0].revoked_at).toBeNull();
+  });
+
+  test("a bad identity token or token id is refused", async () => {
+    expect((await revoke({ token: "garbage" })).status).toBe(401);
+    expect((await revoke({ tokenId: "../tokens" })).status).toBe(404);
+  });
+});
+
+const mint = (tokenId, expiresAt, revokedAt = null) =>
+  testEnv.DB.prepare(
+    "INSERT INTO mints (repo, environment, run_id, run_attempt, token_id, expires_at, revoked_at) VALUES (?, 'preview', 1, 1, ?, ?, ?)",
+  )
+    .bind(REPO, tokenId, expiresAt, revokedAt)
+    .run();
+
+describe("the sweep of expired mints", () => {
+  const NOW = Date.UTC(2026, 10, 30, 12, 0);
+  const at = minutes => new Date(NOW + minutes * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+  test("deletes mints that expired over an hour ago and nothing else", async () => {
+    await mint("old", at(-61));
+    await mint("gone", at(-120));
+    await mint("recent", at(-30));
+    await mint("live", at(10));
+    await mint("done", at(-300), at(-280));
+    const stub = cloudflare();
+    const swept = await sweepExpiredMints(baseEnv, { now: NOW, fetchImpl: stub.fetchImpl });
+    expect(swept).toEqual({ revoked: 2, failed: 0 });
+    expect(
+      deletes(stub)
+        .map(request => request.url.split("/").at(-1))
+        .sort(),
+    ).toEqual(["gone", "old"]);
+    const left = (await rows("mints")).filter(row => row.revoked_at === null).map(row => row.token_id);
+    expect(left.sort()).toEqual(["live", "recent"]);
+    const audited = (await rows("audit")).filter(row => row.action === "credential.revoked");
+    expect(audited.map(row => JSON.parse(row.detail).by)).toEqual(["sweep", "sweep"]);
+  });
+
+  test("a failed deletion is left for the next sweep", async () => {
+    await mint("old", at(-61));
+    const swept = await sweepExpiredMints(baseEnv, {
+      now: NOW,
+      fetchImpl: cloudflare({ revokeStatus: 500 }).fetchImpl,
+    });
+    expect(swept).toEqual({ revoked: 0, failed: 1 });
+    expect((await rows("mints"))[0].revoked_at).toBeNull();
+  });
+
+  test("does nothing when the broker isn't configured", async () => {
+    await mint("old", at(-61));
+    const stub = cloudflare();
+    const swept = await sweepExpiredMints(
+      { ...baseEnv, CLOUDFLARE_BROKER_TOKEN: undefined },
+      { now: NOW, fetchImpl: stub.fetchImpl },
+    );
+    expect(swept).toEqual({ revoked: 0, failed: 0 });
+    expect(stub.requests).toEqual([]);
   });
 });

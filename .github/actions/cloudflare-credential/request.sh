@@ -54,4 +54,8 @@ if [[ ! "$token" =~ ^[A-Za-z0-9._~+/=-]{8,}$ ]]; then
 fi
 echo "::add-mask::$token"
 printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+token_id=$(jq -r 'if (.tokenId | type) == "string" then .tokenId else empty end' "$body")
+if [[ "$token_id" =~ ^[A-Za-z0-9-]{1,64}$ ]] && [ -n "${GITHUB_STATE:-}" ]; then
+  printf 'token_id=%s\n' "$token_id" >> "$GITHUB_STATE"
+fi
 echo "Coraxia issued a Cloudflare credential for this job."
