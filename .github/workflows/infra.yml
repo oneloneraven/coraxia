@@ -39,7 +39,7 @@ jobs:
       TF_VAR_login_method_id: ${{ vars.ACCESS_LOGIN_METHOD_ID }}
     steps:
       - name: Get a Cloudflare credential
-        uses: oneloneraven/coraxia/.github/actions/cloudflare-credential@411ef0211cd67f9ac771de94913492ff302171d3 # v0.14.0
+        uses: oneloneraven/coraxia/.github/actions/cloudflare-credential@a0e5ef3d80c73876360a864b2f65a53af0ab287a # v0.15.0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
