@@ -8,6 +8,7 @@
   "observability": {
     "enabled": true
   },
+  "triggers": { "crons": ["17 3 * * *"] },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -29,6 +30,7 @@
   ],
   "env": {
     "production": {
+      "triggers": { "crons": ["17 3 * * *"] },
       "ratelimits": [
         { "name": "BROKER_LIMITER", "namespace_id": "4002", "simple": { "limit": 30, "period": 60 } }
       ],

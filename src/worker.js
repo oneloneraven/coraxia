@@ -2,6 +2,7 @@ import { routeApprovals } from "./api/approvals.js";
 import { routeMints } from "./api/mints.js";
 import { handleDeployCredentials } from "./broker/credentials.js";
 import { routeApprove } from "./approve/routes.js";
+import { handleRevokeCredential, sweepExpiredMints } from "./broker/revoke.js";
 
 export default {
   /**
@@ -23,8 +24,22 @@ export default {
         return new Response(null, { status: 405, headers: { Allow: "POST", "Cache-Control": "no-store" } });
       return handleDeployCredentials(request, env);
     }
+    if (pathname.startsWith("/v1/deploy-credentials/")) {
+      if (request.method !== "DELETE")
+        return new Response(null, { status: 405, headers: { Allow: "DELETE", "Cache-Control": "no-store" } });
+      return handleRevokeCredential(request, env, pathname.slice("/v1/deploy-credentials/".length));
+    }
     if (pathname === "/v1/approvals") return routeApprovals(request, env);
     if (pathname === "/v1/mints") return routeMints(request, env);
     return env.ASSETS.fetch(request);
+  },
+
+  /**
+   * @param {unknown} _controller
+   * @param {import("./broker/credentials.js").CredentialsEnv} env
+   * @param {{ waitUntil: (promise: Promise<unknown>) => void }} ctx
+   */
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(sweepExpiredMints(env));
   },
 };
