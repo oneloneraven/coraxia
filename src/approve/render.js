@@ -50,6 +50,21 @@ export const refusedPage = (message, backHref) =>
   );
 
 /**
+ * The run's page, which is also where Access returns after an expired sign-in interrupts the approval.
+ * @param {import("./inspect.js").Params} params
+ */
+export const reopenLink = params => {
+  const query = new URLSearchParams({
+    repo: params.repo,
+    environment: params.environment,
+    run_id: String(params.runId),
+    run_attempt: String(params.runAttempt),
+  });
+  if (params.release) query.set("release", params.release);
+  return `/approve?${query}`;
+};
+
+/**
  * @param {import("./inspect.js").Params} params
  * @param {import("./inspect.js").RunView} run
  */
@@ -84,7 +99,7 @@ ${existingTag}<dl>
 <div><dt>Run</dt><dd>${run.url ? `<a href="${esc(run.url)}">${runLabel}</a>` : runLabel}</dd></div>
 <div><dt>The credential can</dt><dd><ul>${run.permissions.map(name => `<li>${esc(name)}</li>`).join("")}</ul></dd></div>
 </dl>
-<form method="post" action="/approve">
+<form method="post" action="${esc(reopenLink(params))}">
 ${hidden}
 <div class="actions"><button class="primary" type="submit">Approve</button></div>
 </form>

@@ -1,7 +1,7 @@
 import { ownerIdentity } from "../lib/access.js";
 import { audit } from "../lib/audit.js";
 import { inspectRun, parseParams } from "./inspect.js";
-import { approvedPage, refusedPage, runPage, signInAgainPage } from "./render.js";
+import { approvedPage, refusedPage, reopenLink, runPage, signInAgainPage } from "./render.js";
 
 const CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -29,18 +29,6 @@ const reply = (body, status, headers = {}) =>
 /** @param {string} html @param {number} [status] */
 const html = (html, status = 200) =>
   reply(html, status, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP });
-
-/** @param {import("./inspect.js").Params} params */
-const reopenLink = params => {
-  const query = new URLSearchParams({
-    repo: params.repo,
-    environment: params.environment,
-    run_id: String(params.runId),
-    run_attempt: String(params.runAttempt),
-  });
-  if (params.release) query.set("release", params.release);
-  return `/approve?${query}`;
-};
 
 /**
  * @param {Request} request
