@@ -89,7 +89,7 @@ describe("showing a run", () => {
       expect(html).toContain(shown);
     }
     expect(html).not.toContain("A longer description");
-    expect(html).toContain('<form method="post" action="/approve">');
+    expect(html).toContain(`<form method="post" action="/approve?${String(query()).replaceAll("&", "&amp;")}">`);
     expect(html).toContain(`name="sha" value="${SHA}"`);
     expect(html).not.toContain("<script");
     expect(html).not.toContain("existing tag");
