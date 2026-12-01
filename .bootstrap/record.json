@@ -18,7 +18,6 @@
     "zone_shared": true
   },
   "skipped": {
-    "github:cloudflare-opentofu:1": "Deploys are brokered by Coraxia itself (spec 3); its first deploy is by hand",
     "manual:cloudflare-identity:3": "Existing admin sections and widgets move in through the #122 migration runbook, not added fresh"
   },
   "exceptions": []
