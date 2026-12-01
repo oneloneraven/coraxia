@@ -24,6 +24,9 @@ resource "cloudflare_zero_trust_organization" "this" {
   lifecycle {
     prevent_destroy = true
     ignore_changes = [
+      # The API accepts mfa_configuration_allowed but never returns it, so every plan would set it
+      # again. It's sent when the organisation is created; mfa_config, which it unlocks, is read back.
+      mfa_configuration_allowed,
       auth_domain,
       custom_pages,
       deny_unmatched_requests,
