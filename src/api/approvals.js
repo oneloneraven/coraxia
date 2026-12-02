@@ -1,4 +1,5 @@
 import { guard, reply, refuse } from "./guard.js";
+import { APPROVED_ENVIRONMENTS } from "../broker/policies.js";
 
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const ID = /^[1-9][0-9]{0,14}$/;
@@ -33,7 +34,7 @@ export async function routeApprovals(request, env, options) {
   const environment = query.get("environment") ?? "";
   const runId = query.get("run_id") ?? "";
   const runAttempt = query.get("run_attempt") ?? "";
-  if (!REPO.test(repo) || !["production", "infra"].includes(environment) || !ID.test(runId) || !ID.test(runAttempt)) {
+  if (!REPO.test(repo) || !APPROVED_ENVIRONMENTS.includes(environment) || !ID.test(runId) || !ID.test(runAttempt)) {
     return refuse("bad-request", 400);
   }
   const row = await env.DB.prepare(

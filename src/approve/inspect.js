@@ -1,11 +1,11 @@
 import { githubGet, GithubUnavailable, installationToken } from "../github/app.js";
-import { allowsWorkflow, InvalidPolicy, policyFor } from "../broker/policies.js";
+import { allowsWorkflow, APPROVED_ENVIRONMENTS, InvalidPolicy, policyFor } from "../broker/policies.js";
 
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const RELEASE = /^[A-Za-z0-9_-]{1,64}$/;
 const SHA = /^[0-9a-f]{40}$/;
 const ID = /^[1-9][0-9]{0,14}$/;
-export const APPROVABLE = ["production", "infra"];
+export const APPROVABLE = APPROVED_ENVIRONMENTS;
 
 /**
  * @typedef {{ repo: string, environment: string, runId: number, runAttempt: number, release: string | null, sha: string | null }} Params
@@ -24,7 +24,7 @@ export function parseParams(source, { withSha = false } = {}) {
   const release = source.get("release");
   const sha = source.get("sha");
   if (!REPO.test(repo)) return { error: "The repository isn't in the form owner/name." };
-  if (!APPROVABLE.includes(environment)) return { error: "The environment must be production or infra." };
+  if (!APPROVABLE.includes(environment)) return { error: "The environment must be production, infra or release." };
   if (!ID.test(runId)) return { error: "The run id isn't a positive whole number." };
   if (!ID.test(runAttempt)) return { error: "The run attempt isn't a positive whole number." };
   if (release !== null && !RELEASE.test(release)) return { error: "The release id isn't valid." };

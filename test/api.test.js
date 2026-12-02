@@ -107,6 +107,17 @@ describe("approvals", () => {
     ).toBe(true);
   });
 
+  test("a release approval is read like a production one", async () => {
+    await testEnv.DB.prepare(
+      "INSERT INTO approvals (id, repo, environment, sha, run_id, run_attempt, access_iat, expires_at) VALUES (?, ?, 'release', ?, 4242, 1, 1700000000, ?)",
+    )
+      .bind(crypto.randomUUID(), REPO, SHA, new Date(Date.now() + 1_800_000).toISOString())
+      .run();
+    const response = await approvals(approvalQuery({ environment: "release" }), engage());
+    expect(response.status).toBe(200);
+    expect((await response.json()).approved).toBe(true);
+  });
+
   test("an expired approval is not approved", async () => {
     await approve({ expires: Date.now() - 1000 });
     expect(await (await approvals(approvalQuery(), engage())).json()).toEqual({

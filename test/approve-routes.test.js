@@ -10,6 +10,11 @@ const ORIGIN = "https://coraxia.example.test";
 const RELEASES = "https://engage.example.test/releases";
 const policies = JSON.parse(fixture);
 policies[REPO].production.workflows.push({ path: ".github/workflows/promote.yml", ref: "refs/heads/main" });
+policies[REPO].release = {
+  workflows: [{ path: ".github/workflows/release-artefacts.yml", ref: "refs/tags/v*" }],
+  permissions: [],
+  policies: [],
+};
 
 const privateKey = await appPrivateKey();
 const baseEnv = {
@@ -94,6 +99,20 @@ describe("showing a run", () => {
     expect(html).toContain(`name="sha" value="${SHA}"`);
     expect(html).not.toContain("<script");
     expect(html).not.toContain("existing tag");
+  });
+
+  test("an approval-only release run says it gets no credential, and approving it stores a release approval", async () => {
+    const fetchImpl = () =>
+      stubFetch({ run: runFixture({ path: ".github/workflows/release-artefacts.yml", event: "release" }) }).fetchImpl;
+    const response = await get(query({ environment: "release" }), { fetchImpl: fetchImpl() });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(".github/workflows/release-artefacts.yml");
+    expect(html).toContain("<dt>The credential can</dt><dd>Nothing: this run gets no Cloudflare credential</dd>");
+    const approved = await post(form({ environment: "release" }), { fetchImpl: fetchImpl() });
+    expect(approved.status).toBeLessThan(400);
+    const [stored] = await approvals();
+    expect(stored).toMatchObject({ repo: REPO, environment: "release", sha: SHA });
   });
 
   test("a dispatched run of another workflow says it deploys an existing tag", async () => {

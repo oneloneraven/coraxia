@@ -195,7 +195,11 @@ ${existingTag}<div class="cs-split">
 <dt>Author</dt><dd>${esc(run.commitAuthor)}, pushed ${esc(ago(run.pushedAt))}</dd>
 <dt>Workflow</dt><dd>${esc(run.path)} on ${esc(run.ref)}</dd>
 <dt>Run</dt><dd>${run.url ? `<a href="${esc(run.url)}">${runLabel}</a>` : runLabel}</dd>
-<dt>The credential can</dt><dd><ul class="plain">${run.permissions.map(name => `<li>${esc(name)}</li>`).join("")}</ul></dd>
+<dt>The credential can</dt><dd>${
+      run.permissions.length === 0
+        ? "Nothing: this run gets no Cloudflare credential"
+        : `<ul class="plain">${run.permissions.map(name => `<li>${esc(name)}</li>`).join("")}</ul>`
+    }</dd>
 </dl>
 </section>
 <section class="cs-panel checks" aria-labelledby="checks-heading">

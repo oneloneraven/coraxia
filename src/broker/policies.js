@@ -1,5 +1,7 @@
-export const ENVIRONMENTS = ["production", "infra", "preview", "plan", "beta"];
-export const APPROVED_ENVIRONMENTS = ["production", "infra"];
+export const ENVIRONMENTS = ["production", "infra", "release", "preview", "plan", "beta"];
+export const APPROVED_ENVIRONMENTS = ["production", "infra", "release"];
+/** Environments whose runs need an approval but never get a credential. */
+export const APPROVAL_ONLY_ENVIRONMENTS = ["release"];
 const PULL_REQUEST_REF = "refs/pull/*/merge";
 const MAIN_REF = "refs/heads/main";
 export const RELEASE_TAG_REF = "refs/tags/v*";
@@ -92,12 +94,15 @@ function validateEntry(path, environment, entry) {
   for (const field of Object.keys(entry)) {
     if (!ENTRY_FIELDS.includes(field)) problems.push(`${path}.${field.replace(/[^A-Za-z0-9_-]/g, "?")}: unknown field`);
   }
+  const approvalOnly = APPROVAL_ONLY_ENVIRONMENTS.includes(environment);
   const allowedRefs =
     environment === "beta"
       ? [MAIN_REF, RELEASE_TAG_REF]
-      : environment === "preview" || environment === "plan"
-        ? [PULL_REQUEST_REF, MAIN_REF]
-        : null;
+      : approvalOnly
+        ? [RELEASE_TAG_REF]
+        : environment === "preview" || environment === "plan"
+          ? [PULL_REQUEST_REF, MAIN_REF]
+          : null;
 
   if (!Array.isArray(entry.workflows) || entry.workflows.length === 0) {
     problems.push(`${path}.workflows: must be a non-empty array`);
@@ -127,6 +132,14 @@ function validateEntry(path, environment, entry) {
         }
       }
     });
+  }
+
+  if (approvalOnly) {
+    if (!Array.isArray(entry.permissions) || entry.permissions.length > 0)
+      problems.push(`${path}.permissions: must be empty: ${environment} gets no credential`);
+    if (!Array.isArray(entry.policies) || entry.policies.length > 0)
+      problems.push(`${path}.policies: must be empty: ${environment} gets no credential`);
+    return problems;
   }
 
   if (!Array.isArray(entry.permissions)) {

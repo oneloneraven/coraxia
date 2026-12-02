@@ -20,6 +20,11 @@ policies[REPO].beta.workflows = [
   { path: ".github/workflows/deploy-beta.yml", ref: "refs/heads/main" },
   { path: ".github/workflows/deploy-beta.yml", ref: "refs/tags/v*" },
 ];
+policies[REPO].release = {
+  workflows: [{ path: ".github/workflows/release-artefacts.yml", ref: "refs/tags/v*" }],
+  permissions: [],
+  policies: [],
+};
 
 const b64url = value =>
   btoa(String.fromCharCode(...(typeof value === "string" ? new TextEncoder().encode(value) : value)))
@@ -912,5 +917,29 @@ describe("the sweep of expired mints", () => {
     );
     expect(swept).toEqual({ revoked: 0, failed: 0 });
     expect(stub.requests).toEqual([]);
+  });
+});
+
+describe("approval-only runs", () => {
+  test("a release run is refused even with an approval, and nothing is minted or spent", async () => {
+    const approvalId = await approve({ environment: "release" });
+    const stub = cloudflare();
+    const response = await call({
+      stub,
+      claims: {
+        environment: "release",
+        job_workflow_ref: `${REPO}/.github/workflows/release-artefacts.yml@refs/tags/v1.2.3`,
+        event_name: "release",
+      },
+    });
+    expect(response.status).toBe(403);
+    expect(stub.requests).toHaveLength(0);
+    expect(await rows("mints")).toEqual([]);
+    const [kept] = await rows("approvals");
+    expect(kept.id).toBe(approvalId);
+    expect(kept.spent_at).toBeNull();
+    const [refusal] = await rows("audit");
+    expect(refusal.action).toBe("credential.refused");
+    expect(JSON.parse(refusal.detail).reason).toBe("approval-only");
   });
 });

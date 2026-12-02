@@ -289,6 +289,31 @@ describe("validation", () => {
     }
   });
 
+  test("a release entry is approval-only: release-tag workflows, no permissions and no Cloudflare policies", () => {
+    const policies = valid();
+    const app = policies["oneloneraven/example-app"];
+    app.release = {
+      workflows: [{ path: ".github/workflows/release-artefacts.yml", ref: "refs/tags/v*" }],
+      permissions: [],
+      policies: [],
+    };
+    expect(validatePolicies(policies)).toEqual([]);
+    app.release.workflows[0].ref = "refs/heads/main";
+    expect(problems(policies)).toContain("example-app.release.workflows[0].ref: must be refs/tags/v* for release");
+    app.release.workflows[0].ref = "refs/tags/v*";
+    app.release.permissions = ["Workers Scripts Write"];
+    app.release.policies = structuredClone(app.production.policies);
+    const text = problems(policies);
+    expect(text).toContain("example-app.release.permissions: must be empty: release gets no credential");
+    expect(text).toContain("example-app.release.policies: must be empty: release gets no credential");
+  });
+
+  test("only a release entry may have no Cloudflare policies", () => {
+    expect(problems(withEntry(entry => (entry.policies = [])))).toContain(
+      "production.policies: must be a non-empty array",
+    );
+  });
+
   test("a beta entry may name main or release tags", () => {
     const policies = valid();
     const app = policies["oneloneraven/example-app"];
