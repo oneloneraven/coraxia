@@ -37,6 +37,7 @@ jobs:
       TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       TF_VAR_owner_email: ${{ secrets.OWNER_EMAIL }}
       TF_VAR_login_method_id: ${{ vars.ACCESS_LOGIN_METHOD_ID }}
+      TF_VAR_betterstack_api_token: ${{ secrets.BETTERSTACK_API_TOKEN }}
     steps:
       - name: Get a Cloudflare credential
         uses: oneloneraven/coraxia/.github/actions/cloudflare-credential@a0e5ef3d80c73876360a864b2f65a53af0ab287a # v0.15.0

@@ -15,6 +15,7 @@
     "d1": true,
     "owner_org": true,
     "turnstile": false,
+    "uptime": true,
     "zone_shared": true
   },
   "skipped": {
