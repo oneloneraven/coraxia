@@ -18,7 +18,9 @@
     { "name": "BROKER_LIMITER", "namespace_id": "4001", "simple": { "limit": 30, "period": 60 } }
   ],
   "vars": {
-    "APP_ENV": "development"
+    "APP_ENV": "development",
+    "ENGAGE_ADMIN_URL": "http://localhost:5173",
+    "GUARDIAN_ADMIN_URL": "http://localhost:5174"
   },
   "d1_databases": [
     {
@@ -40,6 +42,8 @@
         "ACCESS_APPROVE_AUD": "faea364600671c7c1c2f3a4f3b38ab79f72c2d19bd3f6c6f53f456db9d7ad271",
         "GITHUB_APP_ID": "5977923",
         "ENGAGE_RELEASES_URL": "https://engage.oneloneraven.com/releases",
+        "ENGAGE_ADMIN_URL": "https://engage.oneloneraven.com",
+        "GUARDIAN_ADMIN_URL": "https://guardian.oneloneraven.com",
         "ACCESS_APPROVALS_AUD": "395c4fb334231376c5b589dfe91ce6e641a2777949d5632dd49f867d99e8b64e",
         "ACCESS_MINTS_AUD": "bfb790556fdf9916d477b8b2ddf47e9f36d236ebec22252ec63dbf100da0e81b",
         "APPROVALS_CLIENT_ID": "0e73b56d33ebfb1800ef7135e9fa78d5.access",
@@ -114,7 +118,9 @@
         "OWNER_EMAIL": "dev@localhost",
         "GITHUB_APP_ID": "1",
         "GITHUB_API_URL": "http://localhost:4174",
-        "ENGAGE_RELEASES_URL": "http://localhost:4173/releases"
+        "ENGAGE_RELEASES_URL": "http://localhost:4173/releases",
+        "ENGAGE_ADMIN_URL": "http://localhost:4173",
+        "GUARDIAN_ADMIN_URL": "http://localhost:4175"
       },
       "assets": {
         "directory": "./dist",

@@ -1,10 +1,10 @@
 import { ownerIdentity } from "../lib/access.js";
 import { audit } from "../lib/audit.js";
 import { inspectRun, parseParams } from "./inspect.js";
-import { approvedPage, refusedPage, reopenLink, runPage, signInAgainPage } from "./render.js";
+import { approvedPage, notFoundPage, refusedPage, reopenLink, runPage, shellLinks, signInAgainPage } from "./render.js";
 
 const CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const MAX_AGE_SECONDS = 60;
 const APPROVAL_LIFETIME_MS = 30 * 60 * 1000;
 
@@ -17,6 +17,8 @@ const APPROVAL_LIFETIME_MS = 30 * 60 * 1000;
  *   ACCESS_APPROVE_AUD?: string,
  *   OWNER_EMAIL?: string,
  *   ENGAGE_RELEASES_URL?: string,
+ *   ENGAGE_ADMIN_URL?: string,
+ *   GUARDIAN_ADMIN_URL?: string,
  *   GITHUB_APP_ID?: string,
  *   GITHUB_APP_PRIVATE_KEY?: string,
  *   GITHUB_API_URL?: string,
@@ -47,12 +49,12 @@ export async function routeApprove(request, env, options = {}) {
   });
   if (!identity && posting && (await ownerIdentity(request, env, env.ACCESS_APPROVE_AUD, access))) {
     const parsed = parseParams(new URLSearchParams(await readForm(request.clone())));
-    return html(signInAgainPage("params" in parsed ? reopenLink(parsed.params) : "/approve"), 401);
+    return html(signInAgainPage(shellLinks(env), "params" in parsed ? reopenLink(parsed.params) : "/approve"), 401);
   }
   if (!identity) return reply(null, 403);
   if (env.APP_ENV === "production") console.log("approve-claims", JSON.stringify(identity.claimNames));
 
-  if (url.pathname !== "/approve") return reply("Not found", 404);
+  if (url.pathname !== "/approve") return html(notFoundPage(shellLinks(env)), 404);
   if (request.method === "GET") return showRun(env, url, fetchImpl);
   if (posting) return approve(request, env, url, identity, fetchImpl);
   return reply(null, 405);
@@ -73,10 +75,13 @@ async function readForm(request) {
 /** @param {ApproveEnv} env @param {URL} url @param {typeof fetch} fetchImpl */
 async function showRun(env, url, fetchImpl) {
   const parsed = parseParams(url.searchParams);
-  if ("error" in parsed) return html(refusedPage(parsed.error), 400);
+  const links = shellLinks(env);
+  if ("error" in parsed) return html(refusedPage(links, parsed.error), 400);
   const inspected = await inspectRun(env, parsed.params, fetchImpl);
-  if (!inspected.ok) return html(refusedPage(inspected.message), inspected.status);
-  return html(runPage(parsed.params, inspected.run));
+  if (!inspected.ok) return html(refusedPage(links, inspected.message), inspected.status);
+  const { release } = parsed.params;
+  const releaseHref = release && env.ENGAGE_RELEASES_URL ? `${env.ENGAGE_RELEASES_URL}/${release}` : null;
+  return html(runPage(links, parsed.params, inspected.run, releaseHref));
 }
 
 /**
@@ -87,6 +92,7 @@ async function showRun(env, url, fetchImpl) {
  * @param {typeof fetch} fetchImpl
  */
 async function approve(request, env, url, identity, fetchImpl) {
+  const links = shellLinks(env);
   if (
     request.headers.get("Origin") !== `https://${url.host}` ||
     request.headers.get("Sec-Fetch-Site") !== "same-origin"
@@ -95,10 +101,10 @@ async function approve(request, env, url, identity, fetchImpl) {
   }
   const type = request.headers.get("Content-Type") ?? "";
   if (!type.startsWith("application/x-www-form-urlencoded") && !type.startsWith("multipart/form-data")) {
-    return html(refusedPage("That wasn't a form."), 400);
+    return html(refusedPage(links, "That wasn't a form."), 400);
   }
   const parsed = parseParams(await readForm(request), { withSha: true });
-  if ("error" in parsed) return html(refusedPage(parsed.error), 400);
+  if ("error" in parsed) return html(refusedPage(links, parsed.error), 400);
   const { params } = parsed;
   const detail = {
     repo: params.repo,
@@ -110,11 +116,14 @@ async function approve(request, env, url, identity, fetchImpl) {
   const inspected = await inspectRun(env, params, fetchImpl);
   if (!inspected.ok) {
     await audit(env.DB, "approval.refused", { ...detail, reason: inspected.reason });
-    return html(refusedPage(inspected.message), inspected.status);
+    return html(refusedPage(links, inspected.message), inspected.status);
   }
   if (inspected.run.sha !== params.sha) {
     await audit(env.DB, "approval.refused", { ...detail, reason: "sha-changed" });
-    return html(refusedPage("The commit changed since you opened the page: open it again.", reopenLink(params)), 409);
+    return html(
+      refusedPage(links, "The commit changed since you opened the page: open it again.", reopenLink(params)),
+      409,
+    );
   }
 
   const now = Date.now();
@@ -146,7 +155,10 @@ async function approve(request, env, url, identity, fetchImpl) {
     });
     if (!usable) {
       return html(
-        refusedPage("This attempt's approval is already used or has expired: re-run the job to start a new attempt."),
+        refusedPage(
+          links,
+          "This attempt's approval is already used or has expired: re-run the job to start a new attempt.",
+        ),
         409,
       );
     }
@@ -157,5 +169,5 @@ async function approve(request, env, url, identity, fetchImpl) {
   if (params.release && env.ENGAGE_RELEASES_URL) {
     return reply(null, 303, { Location: `${env.ENGAGE_RELEASES_URL}/${params.release}` });
   }
-  return html(approvedPage(params.repo));
+  return html(approvedPage(links, params.repo));
 }

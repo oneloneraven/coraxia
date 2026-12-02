@@ -5,6 +5,7 @@
 !.env.example
 node_modules/
 dist/
+public/marks/
 artefacts/
 coverage/
 .claude/settings.local.json
