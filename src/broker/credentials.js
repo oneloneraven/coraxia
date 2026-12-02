@@ -5,6 +5,7 @@ import { verifyActionsToken } from "./oidc.js";
 import { deleteToken } from "./revoke.js";
 import {
   allowsWorkflow,
+  APPROVAL_ONLY_ENVIRONMENTS,
   APPROVED_ENVIRONMENTS,
   ENVIRONMENTS,
   entryFor,
@@ -141,6 +142,7 @@ export async function handleDeployCredentials(request, env, options = {}) {
   const entry = entryFor(policy, environment);
   if (!entry) return refused("no-policy", 403);
   if (!allowsWorkflow(entry, claims.job_workflow_ref, claims.event_name)) return refused("workflow", 403);
+  if (APPROVAL_ONLY_ENVIRONMENTS.includes(environment)) return refused("approval-only", 403);
 
   /** @type {string | null} */
   let approvalId = null;
