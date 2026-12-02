@@ -1,0 +1,77 @@
+@import "@oneloneraven/core-suite-ui/index.css";
+
+.cs-page-actions form {
+  margin: 0;
+}
+
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--step-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.breadcrumb li + li::before {
+  content: "/";
+  margin-right: var(--step-2);
+}
+
+.notice {
+  margin: 0;
+  padding: var(--step-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-panel);
+  font-weight: 600;
+}
+
+.plain,
+.checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist {
+  padding: var(--step-1) 0;
+  font-size: var(--text-table);
+}
+
+.checklist li {
+  display: flex;
+  gap: var(--step-2);
+  padding: 7px var(--step-3);
+}
+
+.checklist [aria-hidden="true"] {
+  color: var(--muted);
+}
+
+.cs-message {
+  display: grid;
+  gap: var(--step-3);
+  padding: var(--step-3);
+}
+
+.cs-message p {
+  margin: 0;
+}
+
+.cs-message [role="alert"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+code {
+  padding: 1px 5px;
+  background: var(--raised);
+  border-radius: 4px;
+  font: 12px ui-monospace, monospace;
+}
+
+@media (min-width: 1024px) {
+  .cs-split > .checks {
+    flex: 0 0 340px;
+  }
+}

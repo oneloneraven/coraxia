@@ -70,7 +70,7 @@ describe("showing a run", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Content-Security-Policy")).toBe(
-      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     );
     const html = await response.text();
     for (const shown of [
@@ -90,6 +90,7 @@ describe("showing a run", () => {
     }
     expect(html).not.toContain("A longer description");
     expect(html).toContain(`<form method="post" action="/approve?${String(query()).replaceAll("&", "&amp;")}">`);
+    expect(html).toContain(">Approve deploy</button>");
     expect(html).toContain(`name="sha" value="${SHA}"`);
     expect(html).not.toContain("<script");
     expect(html).not.toContain("existing tag");
@@ -404,5 +405,183 @@ describe("routing", () => {
   test("only GET and POST on /approve exist", async () => {
     expect((await routeApprove(new Request(`${ORIGIN}/approve`, { method: "DELETE" }), baseEnv, {})).status).toBe(405);
     expect((await routeApprove(new Request(`${ORIGIN}/approve/x`), baseEnv, {})).status).toBe(404);
+  });
+});
+
+describe("the Core Suite shell", () => {
+  const ENGAGE = "https://engage.example.test";
+  const GUARDIAN = "https://guardian.example.test";
+  const shellEnv = { ...baseEnv, ENGAGE_ADMIN_URL: ENGAGE, GUARDIAN_ADMIN_URL: GUARDIAN };
+
+  const expectShell = html => {
+    expect(html).toContain('<link rel="stylesheet" href="/ui/core.css">');
+    expect(html).toContain('<link rel="icon" type="image/png" sizes="32x32" href="/marks/c-32.png">');
+    expect(html).toContain('<link rel="apple-touch-icon" href="/marks/c-180.png">');
+    expect(html).toContain('<div class="cs-app">');
+    expect(html).toContain('<header class="cs-topbar">');
+    expect(html).toContain('<main class="cs-main cs-narrow" id="main">');
+    expect(html).not.toContain("approve.css");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("cs-nav");
+    expect(html).not.toContain("cs-menu");
+    expect(html).not.toContain("<use");
+    expect(html).not.toMatch(/<svg[^>]*\shidden/);
+    expect(html).not.toContain("display: none");
+    expect(html).not.toContain(" style=");
+  };
+
+  const pages = async () => {
+    const sign = await createSigner();
+    const { token, jwk } = await sign({ iat: Math.floor(Date.now() / 1000) - 61 });
+    const stale = await post(form(), {
+      env: { ...productionEnv, ENGAGE_ADMIN_URL: ENGAGE, GUARDIAN_ADMIN_URL: GUARDIAN },
+      fetchImpl: stubFetch({ jwk }).fetchImpl,
+      headers: { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Cf-Access-Jwt-Assertion": token },
+    });
+    return {
+      run: [await get(query(), { env: shellEnv }), 200, "Approve a deploy"],
+      refused: [await get(query({ run_id: "2" }), { env: shellEnv }), 404, "That run isn't in that repository"],
+      approved: [await post(form(), { env: shellEnv }), 200, "can now ask for its credential"],
+      signIn: [stale, 401, "Your sign-in is too old to approve"],
+      notFound: [
+        await routeApprove(new Request(`${ORIGIN}/approve/x`), shellEnv, {}),
+        404,
+        "There is nothing at this address",
+      ],
+    };
+  };
+
+  test("every page renders in the shell with its message and no script", async () => {
+    for (const [name, [response, status, message]] of Object.entries(await pages())) {
+      expect(response.status, name).toBe(status);
+      expect(response.headers.get("Content-Type"), name).toBe("text/html; charset=utf-8");
+      const html = await response.text();
+      expectShell(html);
+      expect(html, name).toContain(message);
+      expect(html, name).toMatch(/<section class="cs-panel"/);
+      expect(html, name).toMatch(/<h1 class="cs-title"/);
+    }
+  });
+
+  test("the pages that refuse or ask again keep their alerts and links", async () => {
+    const { refused, signIn, notFound } = await pages();
+    const refusedHtml = await refused[0].text();
+    expect(refusedHtml).toContain('<p role="alert">');
+    expect(refusedHtml).not.toContain("<form");
+    const signInHtml = await signIn[0].text();
+    expect(signInHtml).toContain('<p role="alert">');
+    expect(signInHtml).toContain('href="/approve?');
+    expect(signInHtml).not.toContain("<form");
+    expect(await notFound[0].text()).not.toContain("<form");
+  });
+
+  test("a stale commit page offers to open the page again inside the shell", async () => {
+    const response = await post(form({ sha: "f".repeat(40) }), { env: shellEnv });
+    expect(response.status).toBe(409);
+    const html = await response.text();
+    expectShell(html);
+    expect(html).toContain("The commit changed since you opened the page");
+    expect(html).toContain(">Open the page again</a>");
+  });
+
+  test("the top bar links to Engage and Guardian from configuration", async () => {
+    const html = await (await get(query(), { env: shellEnv })).text();
+    expect(html).toContain(`<a class="cs-suite-link" href="${ENGAGE}">`);
+    expect(html).toContain(`<a class="cs-suite-link" href="${GUARDIAN}">`);
+    expect(html).toContain('<nav class="cs-suite" aria-label="Core Suite">');
+  });
+
+  test("a link that isn't set, or isn't http or https, is left out", async () => {
+    for (const unusable of [undefined, "", "javascript:alert(1)", "data:text/html,x", "//evil.example", "not a url"]) {
+      const html = await (
+        await get(query(), { env: { ...baseEnv, ENGAGE_ADMIN_URL: unusable, GUARDIAN_ADMIN_URL: unusable } })
+      ).text();
+      expectShell(html);
+      expect(html).not.toContain("cs-suite");
+      expect(html).not.toContain("javascript:");
+      expect(html).not.toContain("evil.example");
+    }
+    const onlyEngage = await (await get(query(), { env: { ...baseEnv, ENGAGE_ADMIN_URL: ENGAGE } })).text();
+    expect(onlyEngage).toContain(`href="${ENGAGE}"`);
+    expect(onlyEngage).not.toContain(">Guardian<");
+  });
+
+  test("configured links are escaped", async () => {
+    const hostile = 'https://engage.example.test/"><script>alert(1)</script>';
+    const html = await (await get(query(), { env: { ...baseEnv, ENGAGE_ADMIN_URL: hostile } })).text();
+    expect(html).not.toContain("<script");
+    expect(html).toContain('href="https://engage.example.test/&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"');
+  });
+
+  test("the marks are inline, each with its own gradient", async () => {
+    const html = await (await get(query(), { env: shellEnv })).text();
+    const gradients = [...html.matchAll(/<linearGradient id="([^"]+)"/g)].map(match => match[1]);
+    expect(gradients).toEqual(["fire-c", "fire-e", "fire-g"]);
+    for (const id of gradients) expect(html).toContain(`fill="url(#${id})"`);
+    expect(html.match(/<svg[^>]*aria-hidden="true"[^>]*focusable="false"/g)).toHaveLength(3);
+  });
+
+  test("the approval page has the breadcrumb, the status, the details and the checks", async () => {
+    const html = await (await get(query(), { env: shellEnv })).text();
+    expect(html).toContain('<nav class="cs-context" aria-label="Breadcrumb">');
+    expect(html).toContain(`<li>${REPO}</li>`);
+    expect(html).toContain('<li aria-current="page">production</li>');
+    expect(html).toContain('<h1 class="cs-title">Approve a deploy</h1>');
+    expect(html).toContain("Waiting for you");
+    expect(html).toContain(">What deploys</h2>");
+    expect(html).toContain('<dl class="cs-kv">');
+    expect(html).toContain(">Checks before approval</h2>");
+    for (const check of [
+      "The policy covers this repository and environment",
+      "The run belongs to this repository",
+      "The run is the current attempt",
+      "The run is waiting for approval",
+      "The run's ref is a single tag or branch",
+      "The policy allows the run's workflow from that ref",
+    ]) {
+      expect(html).toContain(check);
+    }
+    expect(html).toContain("The approval lasts 30 minutes and covers this run attempt only.");
+    expect(html).not.toContain("Recent decisions");
+  });
+
+  test("Approve deploy submits the form and sits inside it", async () => {
+    const html = await (await get(query(), { env: shellEnv })).text();
+    const formHtml = html.slice(html.indexOf("<form"), html.indexOf("</form>"));
+    expect(formHtml).toContain('<button class="cs-button cs-attention" type="submit">Approve deploy</button>');
+    for (const name of ["repo", "environment", "sha", "run_id", "run_attempt"]) {
+      expect(formHtml).toContain(`<input type="hidden" name="${name}"`);
+    }
+    expect(html.match(/<form/g)).toHaveLength(1);
+    expect(html.match(/type="submit"/g)).toHaveLength(1);
+  });
+
+  test("Reject never submits the form: it opens the release in Engage, when there is one", async () => {
+    const withRelease = await (await get(query({ release: "rel_1" }), { env: shellEnv })).text();
+    const reject = `<a class="cs-button cs-destructive" href="${RELEASES}/rel_1">Reject in Engage</a>`;
+    expect(withRelease).toContain(reject);
+    expect(withRelease.indexOf(reject)).toBeLessThan(withRelease.indexOf("<form"));
+    const formHtml = withRelease.slice(withRelease.indexOf("<form"), withRelease.indexOf("</form>"));
+    expect(formHtml).not.toContain("Reject");
+    for (const without of [
+      await (await get(query(), { env: shellEnv })).text(),
+      await (await get(query({ release: "rel_1" }), { env: { ...shellEnv, ENGAGE_RELEASES_URL: undefined } })).text(),
+    ]) {
+      expect(without).not.toContain("Reject");
+    }
+  });
+
+  test("the run link is escaped and the existing-tag notice keeps its words", async () => {
+    const run = runFixture({
+      event: "workflow_dispatch",
+      path: ".github/workflows/promote.yml",
+      head_branch: "main",
+      display_title: "<b>Promote</b>",
+    });
+    const html = await (
+      await get(query(), { env: shellEnv, fetchImpl: stubFetch({ run, tags: [], branches: ["main"] }).fetchImpl })
+    ).text();
+    expect(html).toContain("This run deploys an existing tag. &lt;b&gt;Promote&lt;/b&gt;");
+    expect(html).not.toContain("<b>");
   });
 });
