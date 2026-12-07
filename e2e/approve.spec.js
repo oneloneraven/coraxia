@@ -26,20 +26,14 @@ async function violations() {
 }
 
 async function resize(width, colorScheme) {
-  if (!browser.isBidi) {
-    // Safari speaks classic WebDriver only, which can't emulate a colour scheme or set the viewport.
-    await browser.setWindowSize(width, 812);
-    return;
-  }
   await browser.setViewport({ width, height: 812 });
   if (colorScheme) await browser.emulate("colorScheme", colorScheme);
 }
 
 for (const colorScheme of ["light", "dark"]) {
   for (const width of WIDTHS) {
-    describe(`approval page, ${colorScheme} theme at ${width}px @safari`, () => {
-      before(async function () {
-        if (!browser.isBidi && colorScheme === "dark") this.skip();
+    describe(`approval page, ${colorScheme} theme at ${width}px`, () => {
+      before(async () => {
         await resize(width, colorScheme);
       });
 
@@ -68,7 +62,7 @@ for (const colorScheme of ["light", "dark"]) {
   }
 }
 
-describe("approval page in the Core Suite shell @safari", () => {
+describe("approval page in the Core Suite shell", () => {
   before(async () => {
     await resize(1280);
   });
