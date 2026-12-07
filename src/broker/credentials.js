@@ -120,6 +120,7 @@ export async function handleDeployCredentials(request, env, options = {}) {
   const runAttempt = COUNTER.test(claims.run_attempt) ? Number(claims.run_attempt) : null;
   const environment = pickEnvironment(claims, policy);
   const detail = { repo: claims.repository, environment, runId, runAttempt };
+  const logged = { repo: claims.repository, deployEnvironment: environment, runId, runAttempt };
   /** @param {string} reason @param {number} status @param {string} [message] */
   const refused = async (reason, status, message = "forbidden") => {
     await audit(env.DB, "credential.refused", {
@@ -128,7 +129,7 @@ export async function handleDeployCredentials(request, env, options = {}) {
       ref: refOf(String(claims.job_workflow_ref ?? "")),
       event: claims.event_name,
     });
-    log(env, "warn", "broker.refused", { ...detail, reason });
+    log(env, "warn", "broker.refused", { ...logged, reason });
     return refuse(message, status);
   };
 
@@ -171,7 +172,7 @@ export async function handleDeployCredentials(request, env, options = {}) {
   const failMint = async (reason, tokenId = null) => {
     if (approvalId) await env.DB.prepare("UPDATE approvals SET spent_at = NULL WHERE id = ?").bind(approvalId).run();
     await audit(env.DB, "credential.mint-failed", { ...detail, reason, ...(tokenId && { tokenId }) });
-    log(env, "error", "broker.mint-failed", { ...detail, reason });
+    log(env, "error", "broker.mint-failed", { ...logged, reason });
     return refuse("mint-failed", 502);
   };
 

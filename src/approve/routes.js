@@ -1,5 +1,6 @@
 import { ownerIdentity } from "../lib/access.js";
 import { audit } from "../lib/audit.js";
+import { log } from "../lib/log.js";
 import { inspectRun, parseParams } from "./inspect.js";
 import { approvedPage, notFoundPage, refusedPage, reopenLink, runPage, shellLinks, signInAgainPage } from "./render.js";
 
@@ -52,7 +53,7 @@ export async function routeApprove(request, env, options = {}) {
     return html(signInAgainPage(shellLinks(env), "params" in parsed ? reopenLink(parsed.params) : "/approve"), 401);
   }
   if (!identity) return reply(null, 403);
-  if (env.APP_ENV === "production") console.log("approve-claims", JSON.stringify(identity.claimNames));
+  if (env.APP_ENV === "production") log(env, "info", "approve.claims", { claims: identity.claimNames });
 
   if (url.pathname !== "/approve") return html(notFoundPage(shellLinks(env)), 404);
   if (request.method === "GET") return showRun(env, url, fetchImpl);
