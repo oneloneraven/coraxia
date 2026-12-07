@@ -316,6 +316,16 @@ describe("refusals", () => {
     expect((await call({ claims: { environment: "staging" } })).status).toBe(403);
   });
 
+  test("a refusal logs the run's repository and deploy environment without replacing the app's environment", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await call({ claims: { environment: "staging" } });
+    const line = JSON.parse(warned.mock.calls.at(-1)[0]);
+    expect(line).toMatchObject({ event: "broker.refused", environment: "production", repo: REPO });
+    expect(line.deployEnvironment).not.toBeUndefined();
+    expect(JSON.stringify(warned.mock.calls)).not.toContain(TOKEN);
+    warned.mockRestore();
+  });
+
   test("a run with no environment is refused unless it is a preview or plan run", async () => {
     expect((await call({ claims: { environment: undefined } })).status).toBe(403);
     expect((await call({ claims: previewClaims({ event_name: "push" }) })).status).toBe(403);
@@ -899,6 +909,7 @@ describe("the sweep of expired mints", () => {
   });
 
   test("a failed deletion is left for the next sweep", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
     await mint("old", at(-61));
     const swept = await sweepExpiredMints(baseEnv, {
       now: NOW,
@@ -906,6 +917,9 @@ describe("the sweep of expired mints", () => {
     });
     expect(swept).toEqual({ revoked: 0, failed: 1 });
     expect((await rows("mints"))[0].revoked_at).toBeNull();
+    const lines = warned.mock.calls.map(([line]) => JSON.parse(line));
+    expect(lines.at(-1)).toMatchObject({ event: "broker.swept", revoked: 0, failed: 1 });
+    warned.mockRestore();
   });
 
   test("does nothing when the broker isn't configured", async () => {

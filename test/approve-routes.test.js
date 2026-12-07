@@ -406,9 +406,9 @@ describe("presence", () => {
     const { fetchImpl } = stubFetch({ jwk });
     await get(query(), { env: productionEnv, fetchImpl, headers: { "Cf-Access-Jwt-Assertion": token } });
     expect(log).toHaveBeenCalledTimes(1);
-    const [prefix, names] = log.mock.calls[0];
-    expect(prefix).toBe("approve-claims");
-    expect(JSON.parse(names)).toEqual(expect.arrayContaining(["aud", "iss", "iat", "exp", "email", "amr"]));
+    const line = JSON.parse(log.mock.calls[0][0]);
+    expect(line.event).toBe("approve.claims");
+    expect(line.claims).toEqual(expect.arrayContaining(["aud", "iss", "iat", "exp", "email", "amr"]));
     expect(JSON.stringify(log.mock.calls)).not.toContain("owner@example.test");
     expect(JSON.stringify(log.mock.calls)).not.toContain("hwk");
   });

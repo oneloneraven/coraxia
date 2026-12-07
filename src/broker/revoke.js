@@ -46,7 +46,7 @@ async function revokeMint(env, row, by, fetchImpl) {
   const tokenId = String(row.token_id);
   if (!(await deleteToken(env, tokenId, fetchImpl))) {
     await env.DB.prepare("UPDATE mints SET revoked_at = NULL WHERE sequence = ?").bind(row.sequence).run();
-    log(env, "warn", "broker.revoke-failed", { repo: row.repo, environment: row.environment, reason: by });
+    log(env, "warn", "broker.revoke-failed", { repo: row.repo, deployEnvironment: row.environment, reason: by });
     return false;
   }
   await audit(env.DB, "credential.revoked", {
@@ -120,8 +120,6 @@ export async function sweepExpiredMints(env, options = {}) {
     if (await revokeMint(env, row, "sweep", fetchImpl)) counts.revoked += 1;
     else counts.failed += 1;
   }
-  log(env, counts.failed ? "warn" : "info", "broker.swept", {
-    status: `${counts.revoked} revoked, ${counts.failed} failed`,
-  });
+  log(env, counts.failed ? "warn" : "info", "broker.swept", { revoked: counts.revoked, failed: counts.failed });
   return counts;
 }
