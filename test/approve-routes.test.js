@@ -21,7 +21,7 @@ const baseEnv = {
   DB: testEnv.DB,
   APP_ENV: "e2e",
   ADMIN_ACCESS_CHECK: "off",
-  GITHUB_APP_ID: "123",
+  GITHUB_APP_CLIENT_ID: "123",
   GITHUB_APP_PRIVATE_KEY: privateKey,
   BROKER_POLICY_EXAMPLE_APP: await encodePolicy(policies[REPO]),
   ENGAGE_RELEASES_URL: RELEASES,
