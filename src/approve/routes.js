@@ -20,7 +20,7 @@ const APPROVAL_LIFETIME_MS = 30 * 60 * 1000;
  *   ENGAGE_RELEASES_URL?: string,
  *   ENGAGE_ADMIN_URL?: string,
  *   GUARDIAN_ADMIN_URL?: string,
- *   GITHUB_APP_ID?: string,
+ *   GITHUB_APP_CLIENT_ID?: string,
  *   GITHUB_APP_PRIVATE_KEY?: string,
  *   GITHUB_API_URL?: string,
  * }} ApproveEnv

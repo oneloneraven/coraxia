@@ -7,7 +7,7 @@ const HEADERS = {
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
 const OWNER = /^[A-Za-z0-9-]{1,39}$/;
 
-/** @typedef {{ GITHUB_APP_ID?: string, GITHUB_APP_PRIVATE_KEY?: string, GITHUB_API_URL?: string }} GithubEnv */
+/** @typedef {{ GITHUB_APP_CLIENT_ID?: string, GITHUB_APP_PRIVATE_KEY?: string, GITHUB_API_URL?: string }} GithubEnv */
 
 export class GithubUnavailable extends Error {}
 
@@ -35,13 +35,13 @@ async function importKey(pem) {
 
 /**
  * A short-lived JWT that authenticates as the App itself.
- * @param {string} appId
+ * @param {string} clientId
  * @param {string} pem a PKCS#8 private key
  * @param {number} [nowS]
  */
-export async function appJwt(appId, pem, nowS = Math.floor(Date.now() / 1000)) {
+export async function appJwt(clientId, pem, nowS = Math.floor(Date.now() / 1000)) {
   const unsigned = `${base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${base64url(
-    JSON.stringify({ iat: nowS - 60, exp: nowS + 540, iss: appId }),
+    JSON.stringify({ iat: nowS - 60, exp: nowS + 540, iss: clientId }),
   )}`;
   const signature = await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5",
@@ -75,13 +75,13 @@ async function appCall(fetchImpl, method, url, jwt) {
  * @returns {Promise<string>}
  */
 export async function installationToken(env, owner, fetchImpl = fetch) {
-  const { GITHUB_APP_ID: appId, GITHUB_APP_PRIVATE_KEY: pem } = env;
-  if (!appId || !pem || !OWNER.test(owner ?? "")) throw new GithubUnavailable("github-app-not-configured");
-  const key = `${appId}/${owner.toLowerCase()}`;
+  const { GITHUB_APP_CLIENT_ID: clientId, GITHUB_APP_PRIVATE_KEY: pem } = env;
+  if (!clientId || !pem || !OWNER.test(owner ?? "")) throw new GithubUnavailable("github-app-not-configured");
+  const key = `${clientId}/${owner.toLowerCase()}`;
   const hit = cached.get(key);
   if (hit && hit.expiresAt - TOKEN_MARGIN_MS > Date.now()) return hit.token;
   try {
-    const jwt = await appJwt(appId, pem);
+    const jwt = await appJwt(clientId, pem);
     const base = apiBase(env);
     const installation = await appCall(fetchImpl, "GET", `${base}/orgs/${owner}/installation`, jwt);
     const granted = await appCall(fetchImpl, "POST", `${base}/app/installations/${installation.id}/access_tokens`, jwt);

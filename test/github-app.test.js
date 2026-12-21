@@ -3,12 +3,12 @@ import { appJwt, clearInstallationToken, GithubUnavailable, installationToken } 
 import { appPrivateKey } from "./support.js";
 
 const pem = await appPrivateKey();
-const ENV = { GITHUB_APP_ID: "123", GITHUB_APP_PRIVATE_KEY: pem };
+const ENV = { GITHUB_APP_CLIENT_ID: "123", GITHUB_APP_PRIVATE_KEY: pem };
 
 beforeEach(() => clearInstallationToken());
 afterEach(() => vi.useRealTimers());
 
-test("appJwt signs a token with the App's id", async () => {
+test("appJwt signs a token with the App's client ID", async () => {
   const jwt = await appJwt("98765", pem, 1_800_000_000);
   const [header, claims] = jwt.split(".");
   const decode = part => JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
@@ -54,7 +54,7 @@ test("an unconfigured App or an odd owner throws GithubUnavailable without calli
   const fetchImpl = vi.fn();
   for (const [env, owner] of [
     [{}, "oneloneraven"],
-    [{ ...ENV, GITHUB_APP_ID: "" }, "oneloneraven"],
+    [{ ...ENV, GITHUB_APP_CLIENT_ID: "" }, "oneloneraven"],
     [{ ...ENV, GITHUB_APP_PRIVATE_KEY: "" }, "oneloneraven"],
     [ENV, ""],
     [ENV, "../evil"],
