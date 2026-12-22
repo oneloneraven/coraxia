@@ -1,5 +1,6 @@
 import { env as testEnv } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { MARK } from "../src/approve/marks.js";
 import { routeApprove } from "../src/approve/routes.js";
 import { encodePolicy } from "../src/broker/policies.js";
 import { clearInstallationToken } from "../src/github/app.js";
@@ -428,19 +429,16 @@ describe("routing", () => {
 });
 
 describe("the Core Suite shell", () => {
-  const topbarOf = html => html.match(/<header class="cs-topbar">([\s\S]*?)<\/header>/)[1];
-  const topbarText = html =>
-    topbarOf(html)
-      .replace(/<[^>]+>/g, "")
-      .trim();
+  const TOPBAR = `<header class="cs-topbar">
+<span class="cs-brand"><span class="cs-mark">${MARK}</span>Coraxia</span>
+</header>`;
 
   const expectShell = html => {
     expect(html).toContain('<link rel="stylesheet" href="/ui/core.css">');
     expect(html).toContain('<link rel="icon" type="image/png" sizes="32x32" href="/marks/c-32.png">');
     expect(html).toContain('<link rel="apple-touch-icon" href="/marks/c-180.png">');
     expect(html).toContain('<div class="cs-app">');
-    expect(topbarText(html)).toBe("Coraxia");
-    expect(topbarOf(html)).not.toContain("<a");
+    expect(html).toContain(TOPBAR);
     expect(html).toContain('<main class="cs-main cs-narrow" id="main">');
     expect(html).not.toContain("approve.css");
     expect(html).not.toContain("<script");
