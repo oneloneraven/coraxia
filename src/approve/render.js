@@ -1,6 +1,4 @@
-import { MARKS } from "./marks.js";
-
-/** @typedef {{ engage: string | null, guardian: string | null }} ShellLinks */
+import { MARK } from "./marks.js";
 
 /** @param {unknown} value */
 export const esc = value =>
@@ -23,44 +21,12 @@ export function ago(iso, nowMs = Date.now()) {
   return plural(Math.floor(seconds / 86_400), "day");
 }
 
-/** @param {unknown} value @returns {string | null} */
-const webAddress = value => {
-  if (typeof value !== "string" || !value) return null;
-  try {
-    const { protocol } = new URL(value);
-    return protocol === "https:" || protocol === "http:" ? value : null;
-  } catch {
-    return null;
-  }
-};
-
-/** @param {{ ENGAGE_ADMIN_URL?: string, GUARDIAN_ADMIN_URL?: string }} env @returns {ShellLinks} */
-export const shellLinks = env => ({
-  engage: webAddress(env.ENGAGE_ADMIN_URL),
-  guardian: webAddress(env.GUARDIAN_ADMIN_URL),
-});
-
-/** @param {keyof typeof MARKS} letter @param {boolean} [small] */
-const mark = (letter, small = false) => `<span class="cs-mark${small ? " cs-mark-small" : ""}">${MARKS[letter]}</span>`;
-
-/** @param {ShellLinks} links */
-function topbar(links) {
-  /** @type {[string | null, keyof typeof MARKS, string][]} */
-  const tools = [
-    [links.engage, "e", "Engage"],
-    [links.guardian, "g", "Guardian"],
-  ];
-  const suite = tools
-    .filter(([href]) => href)
-    .map(([href, letter, name]) => `<a class="cs-suite-link" href="${esc(href)}">${mark(letter, true)}${name}</a>`)
-    .join("\n");
-  return `<header class="cs-topbar">
-<span class="cs-brand">${mark("c")}Coraxia</span>${suite ? `\n<nav class="cs-suite" aria-label="Core Suite">\n${suite}\n</nav>` : ""}
+const TOPBAR = `<header class="cs-topbar">
+<span class="cs-brand"><span class="cs-mark">${MARK}</span>Coraxia</span>
 </header>`;
-}
 
-/** @param {ShellLinks} links @param {string} title @param {string} body */
-export const page = (links, title, body) => `<!doctype html>
+/** @param {string} title @param {string} body */
+export const page = (title, body) => `<!doctype html>
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
@@ -76,7 +42,7 @@ export const page = (links, title, body) => `<!doctype html>
 </head>
 <body>
 <div class="cs-app">
-${topbar(links)}
+${TOPBAR}
 <div class="cs-body">
 <main class="cs-main cs-narrow" id="main">
 ${body}
@@ -100,10 +66,9 @@ ${content}
 </div>
 </section>`;
 
-/** @param {ShellLinks} links @param {string} message @param {string} [backHref] */
-export const refusedPage = (links, message, backHref) =>
+/** @param {string} message @param {string} [backHref] */
+export const refusedPage = (message, backHref) =>
   page(
-    links,
     "Coraxia: can't approve",
     `${pageHeader("Can't approve this")}
 ${messagePanel(
@@ -138,12 +103,11 @@ const CHECKS = [
 ];
 
 /**
- * @param {ShellLinks} links
  * @param {import("./inspect.js").Params} params
  * @param {import("./inspect.js").RunView} run
  * @param {string | null} releaseHref
  */
-export function runPage(links, params, run, releaseHref) {
+export function runPage(params, run, releaseHref) {
   const hidden = [
     ["repo", params.repo],
     ["environment", params.environment],
@@ -164,7 +128,6 @@ export function runPage(links, params, run, releaseHref) {
     ? `<a class="cs-button cs-destructive" href="${esc(releaseHref)}">Reject in Engage</a>\n`
     : "";
   return page(
-    links,
     "Coraxia: approve a deploy",
     `<nav class="cs-context" aria-label="Breadcrumb">
 <ol class="breadcrumb">
@@ -212,10 +175,9 @@ ${CHECKS.map(check => `<li><span aria-hidden="true">✓</span>${esc(check)}</li>
   );
 }
 
-/** @param {ShellLinks} links @param {string} repo */
-export const approvedPage = (links, repo) =>
+/** @param {string} repo */
+export const approvedPage = repo =>
   page(
-    links,
     "Coraxia: approved",
     `${pageHeader("Approved")}
 ${messagePanel(
@@ -225,10 +187,9 @@ ${messagePanel(
 )}`,
   );
 
-/** @param {ShellLinks} links @param {string} href */
-export const signInAgainPage = (links, href) =>
+/** @param {string} href */
+export const signInAgainPage = href =>
   page(
-    links,
     "Coraxia: sign in again",
     `${pageHeader("Sign in again")}
 ${messagePanel(
@@ -239,10 +200,8 @@ ${messagePanel(
 )}`,
   );
 
-/** @param {ShellLinks} links */
-export const notFoundPage = links =>
+export const notFoundPage = () =>
   page(
-    links,
     "Coraxia: not found",
     `${pageHeader("Not found")}
 ${messagePanel("missing-heading", "Nothing here", "<p>There is nothing at this address.</p>")}`,

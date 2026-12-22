@@ -103,12 +103,10 @@ describe("approval page in the Core Suite shell", () => {
     await expect($("h2=Checks before approval")).toBeDisplayed();
   });
 
-  it("draws the C mark and links to Engage and Guardian", async () => {
+  it("has only the C mark and name in the top bar", async () => {
     await browser.url(`${BASE}&run_id=1`);
-    const hrefs = await browser.execute(() =>
-      Array.from(document.querySelectorAll(".cs-suite-link"), link => link.getAttribute("href")),
-    );
-    expect(hrefs).toEqual(["http://localhost:4173", "http://localhost:4175"]);
+    await expect($(".cs-topbar")).toHaveText("Coraxia");
+    await expect($(".cs-topbar a")).not.toExist();
     const paint = await browser.execute(
       () => getComputedStyle(document.querySelector(".cs-brand .cs-mark svg rect")).fill,
     );
