@@ -1,5 +1,6 @@
 import { env as testEnv } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { MARK } from "../src/approve/marks.js";
 import { routeApprove } from "../src/approve/routes.js";
 import { encodePolicy } from "../src/broker/policies.js";
 import { clearInstallationToken } from "../src/github/app.js";
@@ -428,16 +429,16 @@ describe("routing", () => {
 });
 
 describe("the Core Suite shell", () => {
-  const ENGAGE = "https://engage.example.test";
-  const GUARDIAN = "https://guardian.example.test";
-  const shellEnv = { ...baseEnv, ENGAGE_ADMIN_URL: ENGAGE, GUARDIAN_ADMIN_URL: GUARDIAN };
+  const TOPBAR = `<header class="cs-topbar">
+<span class="cs-brand"><span class="cs-mark">${MARK}</span>Coraxia</span>
+</header>`;
 
   const expectShell = html => {
     expect(html).toContain('<link rel="stylesheet" href="/ui/core.css">');
     expect(html).toContain('<link rel="icon" type="image/png" sizes="32x32" href="/marks/c-32.png">');
     expect(html).toContain('<link rel="apple-touch-icon" href="/marks/c-180.png">');
     expect(html).toContain('<div class="cs-app">');
-    expect(html).toContain('<header class="cs-topbar">');
+    expect(html).toContain(TOPBAR);
     expect(html).toContain('<main class="cs-main cs-narrow" id="main">');
     expect(html).not.toContain("approve.css");
     expect(html).not.toContain("<script");
@@ -453,17 +454,17 @@ describe("the Core Suite shell", () => {
     const sign = await createSigner();
     const { token, jwk } = await sign({ iat: Math.floor(Date.now() / 1000) - 61 });
     const stale = await post(form(), {
-      env: { ...productionEnv, ENGAGE_ADMIN_URL: ENGAGE, GUARDIAN_ADMIN_URL: GUARDIAN },
+      env: productionEnv,
       fetchImpl: stubFetch({ jwk }).fetchImpl,
       headers: { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Cf-Access-Jwt-Assertion": token },
     });
     return {
-      run: [await get(query(), { env: shellEnv }), 200, "Approve a deploy"],
-      refused: [await get(query({ run_id: "2" }), { env: shellEnv }), 404, "That run isn't in that repository"],
-      approved: [await post(form(), { env: shellEnv }), 200, "can now ask for its credential"],
+      run: [await get(query(), { env: baseEnv }), 200, "Approve a deploy"],
+      refused: [await get(query({ run_id: "2" }), { env: baseEnv }), 404, "That run isn't in that repository"],
+      approved: [await post(form(), { env: baseEnv }), 200, "can now ask for its credential"],
       signIn: [stale, 401, "Your sign-in is too old to approve"],
       notFound: [
-        await routeApprove(new Request(`${ORIGIN}/approve/x`), shellEnv, {}),
+        await routeApprove(new Request(`${ORIGIN}/approve/x`), baseEnv, {}),
         404,
         "There is nothing at this address",
       ],
@@ -495,7 +496,7 @@ describe("the Core Suite shell", () => {
   });
 
   test("a stale commit page offers to open the page again inside the shell", async () => {
-    const response = await post(form({ sha: "f".repeat(40) }), { env: shellEnv });
+    const response = await post(form({ sha: "f".repeat(40) }), { env: baseEnv });
     expect(response.status).toBe(409);
     const html = await response.text();
     expectShell(html);
@@ -503,45 +504,16 @@ describe("the Core Suite shell", () => {
     expect(html).toContain(">Open the page again</a>");
   });
 
-  test("the top bar links to Engage and Guardian from configuration", async () => {
-    const html = await (await get(query(), { env: shellEnv })).text();
-    expect(html).toContain(`<a class="cs-suite-link" href="${ENGAGE}">`);
-    expect(html).toContain(`<a class="cs-suite-link" href="${GUARDIAN}">`);
-    expect(html).toContain('<nav class="cs-suite" aria-label="Core Suite">');
-  });
-
-  test("a link that isn't set, or isn't http or https, is left out", async () => {
-    for (const unusable of [undefined, "", "javascript:alert(1)", "data:text/html,x", "//evil.example", "not a url"]) {
-      const html = await (
-        await get(query(), { env: { ...baseEnv, ENGAGE_ADMIN_URL: unusable, GUARDIAN_ADMIN_URL: unusable } })
-      ).text();
-      expectShell(html);
-      expect(html).not.toContain("cs-suite");
-      expect(html).not.toContain("javascript:");
-      expect(html).not.toContain("evil.example");
-    }
-    const onlyEngage = await (await get(query(), { env: { ...baseEnv, ENGAGE_ADMIN_URL: ENGAGE } })).text();
-    expect(onlyEngage).toContain(`href="${ENGAGE}"`);
-    expect(onlyEngage).not.toContain(">Guardian<");
-  });
-
-  test("configured links are escaped", async () => {
-    const hostile = 'https://engage.example.test/"><script>alert(1)</script>';
-    const html = await (await get(query(), { env: { ...baseEnv, ENGAGE_ADMIN_URL: hostile } })).text();
-    expect(html).not.toContain("<script");
-    expect(html).toContain('href="https://engage.example.test/&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"');
-  });
-
-  test("the marks are inline, each with its own gradient", async () => {
-    const html = await (await get(query(), { env: shellEnv })).text();
+  test("Coraxia's mark is inline, with its own gradient, and the only one", async () => {
+    const html = await (await get(query())).text();
     const gradients = [...html.matchAll(/<linearGradient id="([^"]+)"/g)].map(match => match[1]);
-    expect(gradients).toEqual(["fire-c", "fire-e", "fire-g"]);
-    for (const id of gradients) expect(html).toContain(`fill="url(#${id})"`);
-    expect(html.match(/<svg[^>]*aria-hidden="true"[^>]*focusable="false"/g)).toHaveLength(3);
+    expect(gradients).toEqual(["fire-c"]);
+    expect(html).toContain('fill="url(#fire-c)"');
+    expect(html.match(/<svg[^>]*aria-hidden="true"[^>]*focusable="false"/g)).toHaveLength(1);
   });
 
   test("the approval page has the breadcrumb, the status, the details and the checks", async () => {
-    const html = await (await get(query(), { env: shellEnv })).text();
+    const html = await (await get(query(), { env: baseEnv })).text();
     expect(html).toContain('<nav class="cs-context" aria-label="Breadcrumb">');
     expect(html).toContain(`<li>${REPO}</li>`);
     expect(html).toContain('<li aria-current="page">production</li>');
@@ -565,7 +537,7 @@ describe("the Core Suite shell", () => {
   });
 
   test("Approve deploy submits the form and sits inside it", async () => {
-    const html = await (await get(query(), { env: shellEnv })).text();
+    const html = await (await get(query(), { env: baseEnv })).text();
     const formHtml = html.slice(html.indexOf("<form"), html.indexOf("</form>"));
     expect(formHtml).toContain('<button class="cs-button cs-attention" type="submit">Approve deploy</button>');
     for (const name of ["repo", "environment", "sha", "run_id", "run_attempt"]) {
@@ -576,15 +548,15 @@ describe("the Core Suite shell", () => {
   });
 
   test("Reject never submits the form: it opens the release in Engage, when there is one", async () => {
-    const withRelease = await (await get(query({ release: "rel_1" }), { env: shellEnv })).text();
+    const withRelease = await (await get(query({ release: "rel_1" }), { env: baseEnv })).text();
     const reject = `<a class="cs-button cs-destructive" href="${RELEASES}/rel_1">Reject in Engage</a>`;
     expect(withRelease).toContain(reject);
     expect(withRelease.indexOf(reject)).toBeLessThan(withRelease.indexOf("<form"));
     const formHtml = withRelease.slice(withRelease.indexOf("<form"), withRelease.indexOf("</form>"));
     expect(formHtml).not.toContain("Reject");
     for (const without of [
-      await (await get(query(), { env: shellEnv })).text(),
-      await (await get(query({ release: "rel_1" }), { env: { ...shellEnv, ENGAGE_RELEASES_URL: undefined } })).text(),
+      await (await get(query(), { env: baseEnv })).text(),
+      await (await get(query({ release: "rel_1" }), { env: { ...baseEnv, ENGAGE_RELEASES_URL: undefined } })).text(),
     ]) {
       expect(without).not.toContain("Reject");
     }
@@ -598,7 +570,7 @@ describe("the Core Suite shell", () => {
       display_title: "<b>Promote</b>",
     });
     const html = await (
-      await get(query(), { env: shellEnv, fetchImpl: stubFetch({ run, tags: [], branches: ["main"] }).fetchImpl })
+      await get(query(), { env: baseEnv, fetchImpl: stubFetch({ run, tags: [], branches: ["main"] }).fetchImpl })
     ).text();
     expect(html).toContain("This run deploys an existing tag. &lt;b&gt;Promote&lt;/b&gt;");
     expect(html).not.toContain("<b>");
