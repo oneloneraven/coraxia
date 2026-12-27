@@ -18,7 +18,7 @@
     "e2e:server": "pnpm build && wrangler d1 migrations apply DB --local --env e2e && node scripts/e2e-server.mjs"
   },
   "dependencies": {
-    "@oneloneraven/core-suite-ui": "0.5.1"
+    "@oneloneraven/core-suite-ui": "1.0.2"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
