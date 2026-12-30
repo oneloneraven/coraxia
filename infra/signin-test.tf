@@ -7,7 +7,7 @@ resource "cloudflare_zero_trust_access_application" "signin_test" {
   session_duration           = "8h"
   allowed_idps               = [cloudflare_zero_trust_access_identity_provider.login.id]
   auto_redirect_to_identity  = true
-  enable_binding_cookie      = true
+  enable_binding_cookie      = false
   http_only_cookie_attribute = true
   same_site_cookie_attribute = "lax"
 
