@@ -90,6 +90,7 @@ export const reopenLink = params => {
     run_attempt: String(params.runAttempt),
   });
   if (params.release) query.set("release", params.release);
+  if (params.fromApp) query.set("app", "1");
   return `/approve?${query}`;
 };
 
@@ -115,6 +116,7 @@ export function runPage(params, run, releaseHref) {
     ["run_id", params.runId],
     ["run_attempt", params.runAttempt],
     ...(params.release ? [["release", params.release]] : []),
+    ...(params.fromApp ? [["app", "1"]] : []),
   ]
     .map(([name, value]) => `<input type="hidden" name="${name}" value="${esc(value)}">`)
     .join("\n");
