@@ -4,8 +4,10 @@ import { log } from "../lib/log.js";
 import { inspectRun, parseParams } from "./inspect.js";
 import { approvedPage, notFoundPage, refusedPage, reopenLink, runPage, signInAgainPage } from "./render.js";
 
-const CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+const ENGAGE_APP = "com.oneloneraven.engage:";
+/** @param {string} formAction */
+const csp = formAction =>
+  `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`;
 const MAX_AGE_SECONDS = 60;
 const APPROVAL_LIFETIME_MS = 30 * 60 * 1000;
 
@@ -27,9 +29,19 @@ const APPROVAL_LIFETIME_MS = 30 * 60 * 1000;
 /** @param {BodyInit | null} body @param {number} status @param {Record<string, string>} [headers] */
 const reply = (body, status, headers = {}) =>
   new Response(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
-/** @param {string} html @param {number} [status] */
-const html = (html, status = 200) =>
-  reply(html, status, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": CSP });
+/** @param {string} html @param {number} [status] @param {string} [formAction] */
+const html = (html, status = 200, formAction = "'self'") =>
+  reply(html, status, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp(formAction) });
+
+/**
+ * The release in Engage: its website, or its Android app when the link came from there.
+ * @param {ApproveEnv} env
+ * @param {import("./inspect.js").Params} params
+ */
+function releaseAddress(env, { release, fromApp }) {
+  if (!release || !env.ENGAGE_RELEASES_URL) return null;
+  return fromApp ? `${ENGAGE_APP}/releases/${release}` : `${env.ENGAGE_RELEASES_URL}/${release}`;
+}
 
 /**
  * @param {Request} request
@@ -77,9 +89,9 @@ async function showRun(env, url, fetchImpl) {
   if ("error" in parsed) return html(refusedPage(parsed.error), 400);
   const inspected = await inspectRun(env, parsed.params, fetchImpl);
   if (!inspected.ok) return html(refusedPage(inspected.message), inspected.status);
-  const { release } = parsed.params;
-  const releaseHref = release && env.ENGAGE_RELEASES_URL ? `${env.ENGAGE_RELEASES_URL}/${release}` : null;
-  return html(runPage(parsed.params, inspected.run, releaseHref));
+  const address = releaseAddress(env, parsed.params);
+  const formAction = address?.startsWith(ENGAGE_APP) ? `'self' ${ENGAGE_APP}` : "'self'";
+  return html(runPage(parsed.params, inspected.run, address), 200, formAction);
 }
 
 /**
@@ -157,8 +169,7 @@ async function approve(request, env, url, identity, fetchImpl) {
     await audit(env.DB, "approval.created", detail);
   }
 
-  if (params.release && env.ENGAGE_RELEASES_URL) {
-    return reply(null, 303, { Location: `${env.ENGAGE_RELEASES_URL}/${params.release}` });
-  }
+  const address = releaseAddress(env, params);
+  if (address) return reply(null, 303, { Location: address });
   return html(approvedPage(params.repo));
 }

@@ -8,7 +8,7 @@ const ID = /^[1-9][0-9]{0,14}$/;
 export const APPROVABLE = APPROVED_ENVIRONMENTS;
 
 /**
- * @typedef {{ repo: string, environment: string, runId: number, runAttempt: number, release: string | null, sha: string | null }} Params
+ * @typedef {{ repo: string, environment: string, runId: number, runAttempt: number, release: string | null, fromApp: boolean, sha: string | null }} Params
  */
 
 /**
@@ -36,6 +36,7 @@ export function parseParams(source, { withSha = false } = {}) {
       runId: Number(runId),
       runAttempt: Number(runAttempt),
       release,
+      fromApp: source.get("app") === "1",
       sha: withSha ? sha : null,
     },
   };

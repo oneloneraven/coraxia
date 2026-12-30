@@ -5,7 +5,10 @@ output "team_domain" {
 
 output "app_aud" {
   description = "Each admin application's audience tag, by project, for the project's ACCESS_AUD."
-  value       = { for key, app in cloudflare_zero_trust_access_application.admin : key => app.aud }
+  value = merge(
+    { for key, app in cloudflare_zero_trust_access_application.admin : key => app.aud },
+    { "engage-app" = cloudflare_zero_trust_access_application.engage_app.aud },
+  )
 }
 
 output "widget_sitekey" {

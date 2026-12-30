@@ -306,6 +306,23 @@ describe("approving", () => {
     expect(await approvals()).toHaveLength(1);
   });
 
+  test("from Engage's app it returns to the app's own address for the release", async () => {
+    const response = await post(form({ release: "rel_1", app: "1" }));
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("com.oneloneraven.engage:/releases/rel_1");
+  });
+
+  test.each(["", "0", "true", "11", "https://evil.example", "com.evil.app:"])(
+    "the app marker can't name a destination: %j returns to the website",
+    async app => {
+      const response = await post(form({ release: "rel_1", app }));
+      expect(response.headers.get("Location")).toBe(`${RELEASES}/rel_1`);
+      const page = await get(query({ release: "rel_1", app }));
+      expect(page.headers.get("Content-Security-Policy")).toContain("form-action 'self';");
+      expect(await page.text()).toContain(`href="${RELEASES}/rel_1">Reject in Engage</a>`);
+    },
+  );
+
   test("a missing releases base URL approves without redirecting", async () => {
     const response = await post(form({ release: "rel_1" }), { env: { ...baseEnv, ENGAGE_RELEASES_URL: undefined } });
     expect(response.status).toBe(200);
@@ -560,6 +577,16 @@ describe("the Core Suite shell", () => {
     ]) {
       expect(without).not.toContain("Reject");
     }
+  });
+
+  test("from Engage's app, the page carries the marker, rejects in the app, and may only lead there", async () => {
+    const response = await get(query({ release: "rel_1", app: "1" }), { env: baseEnv });
+    expect(response.headers.get("Content-Security-Policy")).toContain("form-action 'self' com.oneloneraven.engage:;");
+    const html = await response.text();
+    expect(html).toContain('<input type="hidden" name="app" value="1">');
+    expect(html).toContain('href="com.oneloneraven.engage:/releases/rel_1">Reject in Engage</a>');
+    const noRelease = await get(query({ app: "1" }), { env: baseEnv });
+    expect(noRelease.headers.get("Content-Security-Policy")).toContain("form-action 'self';");
   });
 
   test("the run link is escaped and the existing-tag notice keeps its words", async () => {
